@@ -1,0 +1,162 @@
+package virtual_texture // import "kaijuengine.com/rendering/virtual_texture"
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Package virtual_texture implements cooked streaming textures (SVT) and reusable
+runtime virtual texture (RVT) settings. A Product is immutable and shareable.
+Its physical Cache is owned by the rendering thread.
+
+CONSTANTS
+
+const (
+	LayoutColorHeight = "color-height"
+	LayoutSurface     = "surface"
+	LayoutExtended    = "extended"
+	WriterAuto        = "auto"
+	WriterGPU         = "gpu"
+	WriterCPU         = "cpu"
+)
+const (
+	TileSize = 128
+	Border   = 4
+	Stride   = TileSize + 2*Border
+)
+    These constants are also part of the sampling shader's ABI.
+
+const BlockSize = pageBytes
+
+FUNCTIONS
+
+func AssetKey(id string) string
+func BakeKey(id string) string
+func Encode(src *image.NRGBA, mode Encoding) ([]byte, error)
+    Encode cooks a full mip pyramid into independently readable pages. A block's
+    stored length distinguishes raw tiles from smaller DEFLATE tiles.
+
+func EncodeAsset(a Asset) ([]byte, error)
+func EncodeBlocks(count int, fill func(int, []byte) bool) ([]byte, error)
+    EncodeBlocks uses the same bounded page decoder and checksums as SVT for
+    pre-rendered RVT pages. The renderer supplies complete bordered tiles in its
+    own format. No image filtering or mip generation is performed here.
+
+func EncodeUDIM(images map[int]*image.NRGBA, mode Encoding) ([]byte, error)
+    EncodeUDIM groups tiles by their standard 1001 + U + 10*V identifiers.
+    Grid cells have a uniform virtual extent, but retain their original image
+    resolution in memory. Unpopulated pages with empty gutters store no payload.
+
+func IsProduct(data []byte) bool
+
+TYPES
+
+type Asset struct {
+	Version         int    `json:"version"`
+	TileSize        int    `json:"tileSize"`
+	Border          int    `json:"border"`
+	VirtualSide     int    `json:"virtualSide"`
+	PhysicalSide    int    `json:"physicalSide"`
+	Layout          string `json:"layout"`
+	UploadsPerFrame int    `json:"uploadsPerFrame"`
+	WriterMode      string `json:"writerMode,omitempty"`
+	Adaptive        bool   `json:"adaptive,omitempty"`
+	Compression     bool   `json:"compression,omitempty"`
+}
+    Asset describes one runtime virtual texture. Stage volumes own the world
+    projection, so a single Content asset can be reused in multiple stages.
+
+func DecodeAsset(data []byte) (Asset, error)
+
+func DefaultAsset() Asset
+
+func ReadRVT(id string, db interface{ Read(string) ([]byte, error) }) (Asset, error)
+
+func (a *Asset) AlignBorder()
+    AlignBorder rounds the filter gutter up for 4×4 block compression. Apply
+    during authoring only. Disk and runtime validation reject unaligned data.
+
+func (a Asset) EffectiveWriterMode() string
+    EffectiveWriterMode gives existing version 1 assets automatic selection.
+
+func (a Asset) Validate() error
+
+type Cache struct {
+	// Atlas and Table are RGBA8 UNORM. Upload both in full on creation,
+	// then upload Dirty atlas regions followed by TableDirty each Update.
+	Atlas, Table      *image.NRGBA
+	Dirty, TableDirty []image.Rectangle
+
+	// Has unexported fields.
+}
+
+func NewCache(product *Product, side int) (*Cache, error)
+    NewCache pins the sharpest mip that fits in one page and the final mip.
+    UV lookup can always fall back, even with no feedback or a failed read.
+
+func (c *Cache) Fallback() *image.NRGBA
+    Fallback returns a tightly packed copy without gutters or unused texels.
+
+func (c *Cache) ReadPixel(mip, x, y int) ([4]byte, error)
+    ReadPixel synchronously loads a page on a miss. Use a private cache for CPU
+    projection or baking so reads cannot disturb renderer residency.
+
+func (c *Cache) Request(page Page) bool
+    Request queues a valid missing page once. A cache hit refreshes LRU position
+    without queuing work. The queue holds at most two poolfuls.
+
+func (c *Cache) SetFeedbackID(id uint16)
+    SetFeedbackID reserves table pixel (1,0) for the renderer. Zero disables
+    writes from this texture. A changed header is dirty on the next Update.
+
+func (c *Cache) Stats() Stats
+
+func (c *Cache) Update(budget int) (bool, error)
+    Update makes up to budget pages resident, in request order. A corrupt page
+    never displaces a good one. Successful loads are published even when another
+    request fails, and failed pages can be requested again.
+
+type Encoding uint8
+
+const (
+	Linear Encoding = iota // independent channels, including masks
+	SRGB                   // sRGB RGB, linear alpha
+	Normal                 // XYZ tangent-space normal, linear alpha
+)
+type Page struct{ Mip, X, Y int }
+
+type Product struct {
+	Width, Height, Levels int
+	Encoding              Encoding
+
+	// Has unexported fields.
+}
+
+func Decode(data []byte) (*Product, error)
+    Decode retains the encoded slice without copying or expanding its pages.
+
+func Open(reader io.ReaderAt, size int64) (*Product, error)
+    Open reads only the fixed header and page directory. The caller owns the
+    source and must keep it accessible for the lifetime of the product.
+
+func OpenAsset(db interface{ Read(string) ([]byte, error) }, key string) (*Product, error)
+    OpenAsset uses range I/O when supported, including packed game content.
+    Use AssetKey(id) for the accompanying SVT product, not the source image.
+
+func (p *Product) Fallback(maxDimension int) (*image.NRGBA, error)
+    Fallback decodes the highest complete mip that fits the requested bound.
+    No source-sized intermediate is required, including for sparse UDIMs.
+
+func (p *Product) PageFingerprint() [32]byte
+    PageFingerprint identifies the cooked page contents without decoding or
+    retaining the payload. The directory records the checksum of each complete
+    uncompressed page, including the gutters. Sparse holes have zero length.
+
+func (p *Product) ReadBlock(index int, dst, scratch []byte) error
+    ReadBlock reads one physical block from an EncodeBlocks stream.
+
+type Stats struct {
+	Resident int `json:"resident"`
+	Capacity int `json:"capacity"`
+	Pending  int `json:"pending"`
+	Loaded   int `json:"loaded"` // cumulative, including initially pinned pages
+	Evicted  int `json:"evicted"`
+}
+

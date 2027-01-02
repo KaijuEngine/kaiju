@@ -1,0 +1,23 @@
+package engine_entity_data_effect // import "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
+
+
+FUNCTIONS
+
+func ApplyOverrides(plan *vfx.Plan, b *effects.Playback, raw string)
+func BindingKey() string
+func Overrides(plan *vfx.Plan, raw string) (vfx.ParameterValues, error)
+    Overrides keeps compatible values when an edited effect has removed a
+    parameter or tightened its range. The original stage data is untouched.
+
+
+TYPES
+
+type EffectEntityData struct {
+	Id content_id.Effect `visible:"false"`
+	// Parameters stores sparse overrides as a JSON object so the component's
+	// serialized shape stays fixed even when the asset gains new controls.
+	Parameters string `visible:"false"`
+}
+
+func (d EffectEntityData) Init(e *engine.Entity, host *engine.Host)
+

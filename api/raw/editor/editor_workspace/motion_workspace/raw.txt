@@ -1,0 +1,59 @@
+package motion_workspace // import "kaijuengine.com/editor/editor_workspace/motion_workspace"
+
+Package motion_workspace edits the same versioned source as Motion automation.
+
+CONSTANTS
+
+const ID = "motion"
+
+TYPES
+
+type Workspace struct {
+	common_workspace.CommonWorkspace
+
+	// Has unexported fields.
+}
+
+func (w *Workspace) AutomationState() (map[string]any, error)
+    AutomationState is a snapshot. Native controls, renderer and history are
+    owned by the editor thread and must never escape to the script worker.
+
+func (w *Workspace) Blur()
+
+func (w *Workspace) Close()
+
+func (w *Workspace) ContentGuidChanged(c project.ContentGuidChange)
+
+func (w *Workspace) Dirty() bool
+
+func (*Workspace) DisplayName() string
+
+func (*Workspace) Hotkeys() []common_workspace.HotKey
+
+func (*Workspace) ID() string
+
+func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error
+
+func (*Workspace) IsRequired() bool
+
+func (w *Workspace) Open()
+
+func (w *Workspace) OpenAsset(id string)
+
+func (w *Workspace) Publish(src authoring.MotionSource, data []byte, revision string, opts map[string]any, save func() (authoring.MotionSource, error)) error
+    Publish validates the entire incoming transaction before touching the live
+    source. A disk write happens last among fallible steps, under the save
+    grant.
+
+func (w *Workspace) Redo()
+
+func (w *Workspace) Save(copyAs bool) error
+
+func (w *Workspace) Shutdown()
+
+func (w *Workspace) Undo()
+
+func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange
+
+func (w *Workspace) Update(dt float64)
+

@@ -1,0 +1,131 @@
+package syntax // import "kaijuengine.com/engine/ui/markup/css/syntax"
+
+Package syntax tokenizes and parses CSS text. All spans refer to byte offsets in
+the original UTF-8 source, including when CSS preprocessing changes a rune.
+
+FUNCTIONS
+
+func ASCIILower(s string) string
+    ASCIILower folds the ASCII letters used for CSS keywords and element names.
+
+func ParseBlock(v []Component) ([]BlockItem, []Diagnostic)
+    ParseBlock consumes mixed declarations and nested rules in authored order.
+
+func ParseComponentValues(source string) ([]Component, []Diagnostic)
+func ParseDeclarations(source string) ([]Declaration, []Diagnostic)
+func ParseStylesheet(source string) (Stylesheet, []Diagnostic)
+func SetDeclaration(source, name, value string) string
+    SetDeclaration edits an inline declaration list using source spans. It
+    replaces the first occurrence and removes later duplicates of the same name.
+
+func Split(v []Component, sep Kind) [][]Component
+    Split partitions siblings only. Separators inside strings, functions and
+    blocks have already been consumed as part of their respective component.
+
+func Text(v []Component) string
+func Tokenize(source string) ([]Token, []Diagnostic)
+
+TYPES
+
+type BlockItem struct {
+	Span        Span
+	Declaration *Declaration
+	Rule        *Rule
+}
+
+type CodepointRange struct{ First, Last rune }
+    CodepointRange is the inclusive interval of a unicode-range descriptor.
+
+type Component struct {
+	Token
+	Children []Component
+}
+    Component is a token, a function or a balanced block. Raw and Span cover the
+    entire component. Children exclude its opening and closing delimiters.
+
+func Significant(v []Component) []Component
+
+func Trim(v []Component) []Component
+
+func (c Component) Trivia() bool
+
+type Declaration struct {
+	Name            string
+	Span, ValueSpan Span
+	Value           []Component
+	Important       bool
+}
+
+type Diagnostic struct {
+	Span    Span
+	Message string
+}
+
+type Kind uint8
+
+const (
+	EOF Kind = iota
+	Whitespace
+	Comment
+	Ident
+	Function
+	AtKeyword
+	Hash
+	String
+	BadString
+	URL
+	BadURL
+	Number
+	Percentage
+	Dimension
+	Delim
+	Colon
+	Semicolon
+	Comma
+	LeftParen
+	RightParen
+	LeftBracket
+	RightBracket
+	LeftBrace
+	RightBrace
+	CDO
+	CDC
+	UnicodeRange
+)
+type Rule struct {
+	Span Span
+	// Name is empty for qualified rules and decoded for at-rules.
+	Name    string
+	Prelude []Component
+	Block   *Component
+}
+
+type Span struct{ Start, End int }
+
+type Stylesheet struct {
+	Source string
+	Rules  []Rule
+}
+
+type Token struct {
+	Range     *CodepointRange
+	Kind      Kind
+	Span      Span
+	Raw, Text string
+	Number    float64
+	Integer   bool
+	ID        bool
+}
+    Text is the decoded name, string, delimiter, URL or dimension unit.
+    Raw keeps the exact authored spelling, including prefixes and quotes.
+
+type Tokenizer struct {
+	Diagnostics []Diagnostic
+	// Has unexported fields.
+}
+
+func NewTokenizer(source string) *Tokenizer
+
+func (l *Tokenizer) Next() Token
+    Next consumes one token. Comments are returned as trivia for source editors.
+

@@ -1,0 +1,860 @@
+package vfx // import "kaijuengine.com/vfx"
+
+Package vfx compiles effect assets into immutable plans shared by pooled
+players. It has no dependency on the host, graphics device or editor.
+
+CONSTANTS
+
+const (
+	Version      = 1
+	MaxParticles = 4 << 20
+)
+const (
+	MaxParameters = 128
+	MaxBindings   = 10 + maxMotionOps
+)
+const MaxMotionPoints = 4096
+    MaxMotionPoints bounds both the largest morph cloud and a 16³ grid.
+
+const MaxPathPoints = 128
+const MaxSurfaceTriangles = 65536
+    MaxSurfaceTriangles bounds the baked triangle count per layer, including
+    degenerate faces. Mesh indices and other vertex attributes aren't needed at
+    runtime. Every three consecutive positions form one face.
+
+const Tick = 1.0 / tickRate
+
+FUNCTIONS
+
+func BakePlatform(data []byte, platform string) ([]byte, error)
+    BakePlatform derives an editable .vfx variant from a master source. Always
+    start from the master, since applying another bake scales the current rates.
+    The desktop profile keeps full detail. The other presets trim scheduled
+    births while leaving small authored accents and event routing intact.
+
+func CampfireSource() []byte
+    CampfireSource returns an editable copy with the original recipe references.
+
+func CurveSegment(keys []CurveKey, n int, t matrix.Float) (int, int, matrix.Float)
+    CurveSegment returns the two value indices and eased blend at normalized
+    age t. Both the inspector and the compiler use this evaluator. Call with
+    validated timing keys matching n values, or nil for even linear spacing.
+
+func DecodePlan(data []byte) (Effect, *Plan, error)
+    DecodePlan returns both the editable effect and its immutable playback plan
+    in one pass. Editing the returned effect does not change the plan.
+
+func DecodeTextureMask(id string) (*image.Gray, error)
+    DecodeTextureMask returns a fresh linear coverage image. Only call this
+    while binding a texture or preparing a diagnostic capture, never per tick.
+
+func PresetSource(id string) ([]byte, error)
+    PresetSource returns an independent, editable .vfx document by library ID.
+    It needs neither a project nor a GPU and preserves recipe overrides.
+
+func Recipes() []string
+    Recipes lists all built-in templates available to tools and the inspector.
+
+func ResampleField(points []matrix.Vec3, side int) ([]matrix.Vec3, error)
+    ResampleField returns an independent cubic grid with side points per
+    dimension. The old and new grids include both boundaries of the volume.
+    This is an authoring operation, separate from allocation-free playback.
+
+func Schema() []byte
+    Schema returns a fresh copy of the JSON Schema for .vfx source files.
+    Use Parse for checks that need the whole effect, such as resolving names,
+    evaluating recipe overrides and checking the combined particle budget.
+
+
+TYPES
+
+type Appearance struct {
+	Shape        string         `json:"shape"`
+	Cinematic    Cinematic      `json:"cinematic,omitzero"`
+	Blend        string         `json:"blend,omitempty"`
+	SoftDistance matrix.Float   `json:"softDistance,omitempty"`
+	Texture      string         `json:"texture,omitempty"`
+	Mesh         string         `json:"mesh,omitempty"` // project mesh ID, or the built-in gem when empty
+	Flipbook     Flipbook       `json:"flipbook,omitzero"`
+	Size         []matrix.Float `json:"size"`
+	Aspect       matrix.Float   `json:"aspect,omitempty"`
+	Color        []string       `json:"color"`
+	Opacity      []matrix.Float `json:"opacity,omitempty"`
+	SizeKeys     []CurveKey     `json:"sizeKeys,omitempty"`
+	ColorKeys    []CurveKey     `json:"colorKeys,omitempty"`
+	OpacityKeys  []CurveKey     `json:"opacityKeys,omitempty"`
+	SizeRange    matrix.Vec2    `json:"sizeRange,omitzero"`
+	OpacityRange matrix.Vec2    `json:"opacityRange,omitzero"`
+	Emission     matrix.Float   `json:"emission,omitempty"`
+	Target       matrix.Vec3    `json:"target,omitzero"`    // beam endpoint relative to the emitter plus layer offset
+	Turns        matrix.Float   `json:"turns,omitempty"`    // signed revolutions along a coiled beam
+	Coil         matrix.Float   `json:"coil,omitempty"`     // beam helix radius
+	Segments     int            `json:"segments,omitempty"` // beam subdivisions or ribbon history in ticks
+}
+
+func (a Appearance) SupportsCinematic() bool
+    SupportsCinematic is shared with the inspector when changing layer shape.
+
+type Binding struct {
+	Parameter string `json:"parameter"`
+	Target    string `json:"target"`
+}
+    Binding drives one property of a layer from an effect parameter.
+
+type Burst struct {
+	At    string       `json:"at,omitempty"`
+	Time  matrix.Float `json:"time"`
+	Count int          `json:"count"`
+}
+    Burst emits Count extra particles at the named marker plus Time, both
+    relative to each cycle start. An empty At uses the start of the cycle.
+
+type Checkpoint struct {
+	// Has unexported fields.
+}
+    Checkpoint is transient editor seek data, owned by one lease. Device memory
+    is never read back. A new GPU generation replays the bounded birth history.
+
+type Cinematic struct {
+	Lighting   string       `json:"lighting,omitempty"`
+	Volume     bool         `json:"volume,omitempty"`
+	Density    matrix.Float `json:"density,omitempty"`
+	Voxels     int          `json:"voxels,omitempty"` // side of the square atlas of density slices
+	Pattern    string       `json:"pattern,omitempty"`
+	Frequency  matrix.Float `json:"frequency,omitempty"`
+	Scattering matrix.Float `json:"scattering,omitempty"`
+	Shadow     matrix.Float `json:"shadow,omitempty"`
+	Erosion    matrix.Float `json:"erosion,omitempty"`
+	Edge       matrix.Float `json:"edge,omitempty"`
+	Fresnel    matrix.Float `json:"fresnel,omitempty"`
+	Flow       matrix.Vec2  `json:"flow,omitzero"`
+	Normal     string       `json:"normal,omitempty"`
+	Positive   string       `json:"positive,omitempty"`
+	Negative   string       `json:"negative,omitempty"`
+}
+    Cinematic configures material features shared by a layer's particles. Flow
+    is in UV cycles over a particle's lifetime. Normal, Positive and Negative
+    are project texture IDs. Six-way maps store XYZ in RGB.
+
+type Collision struct {
+	Shape       string       `json:"shape,omitempty"`
+	Response    string       `json:"response,omitempty"`
+	Center      matrix.Vec3  `json:"center,omitzero"`
+	Normal      matrix.Vec3  `json:"normal,omitzero"`
+	HalfExtents matrix.Vec3  `json:"halfExtents,omitzero"`
+	Radius      matrix.Float `json:"radius,omitempty"`
+	Restitution matrix.Float `json:"restitution,omitempty"`
+	Friction    matrix.Float `json:"friction,omitempty"`
+}
+    Collision sweeps particle centers over one simulation tick. A plane faces
+    Normal (default +Y) through Center. Spheres and axis-aligned boxes are
+    solid. Only entry contacts fire, so a particle can escape an initial
+    overlap.
+
+type CollisionQuery func(from, to matrix.Vec3) (Hit, bool)
+    CollisionQuery supplies a segment cast for "scene" and CPU fallback for
+    "depth", for example against the game's physics world. A nil query leaves
+    the layer unobstructed. GPU depth contacts always use rendered geometry.
+
+type CurveKey struct {
+	Time    matrix.Float `json:"time"`
+	Ease    string       `json:"ease,omitempty"`
+	Handles matrix.Vec4  `json:"handles,omitzero"`
+}
+    CurveKey specifies normalized particle age and interpolation to the next
+    value. For bezier, Handles holds (x1, y1, x2, y2) in the segment's unit
+    square. The same timing model drives scalar curves and color gradients.
+
+func (k CurveKey) MarshalJSONTo(e *jsontext.Encoder) error
+
+func (k *CurveKey) UnmarshalJSONFrom(d *jsontext.Decoder) error
+
+type DepthBuffer struct {
+	Width, Height  int
+	Depth          []matrix.Float
+	ViewProjection matrix.Mat4
+}
+    DepthBuffer borrows a CPU-readable Vulkan depth image and its matching
+    matrix.Mat4Multiply(view, projection). Depth is row-major, top to bottom,
+    in [0,1], with 1 for background. No GPU synchronization or readback occurs.
+
+func (d *DepthBuffer) Sweep(from, to matrix.Vec3) (Hit, bool)
+    Sweep intersects the visible surface reconstructed between pixel centers.
+    Both endpoints must be in front of the eye. Adjacent depth samples form a
+    continuous surface, so silhouettes can produce spurious steep faces.
+
+type Effect struct {
+	Version int         `json:"version"`
+	Name    string      `json:"name"`
+	Seed    uint64      `json:"seed"`
+	Wind    matrix.Vec3 `json:"wind"`
+	// Markers are named times in seconds, resolved when the effect is compiled.
+	Markers    map[string]matrix.Float `json:"markers,omitempty"`
+	Parameters []Parameter             `json:"parameters,omitempty"`
+	Layers     []Layer                 `json:"layers"`
+}
+
+func Decode(data []byte) (Effect, error)
+    Decode returns an editable, validated effect. Recipes are expanded into
+    independent layers. Marker references remain editable. Encode writes the
+    expanded form, omitting source-only metadata and unused recipes.
+
+func NewEffect(name string, layers ...Layer) Effect
+    NewEffect starts an editable effect with independent copies of the supplied
+    layers. Add layers and tune their fields before calling Compile.
+
+func (e *Effect) Add(layers ...Layer)
+    Add appends independent copies in playback order. Compile and Encode check
+    the finished composition for duplicate names and capacity limits.
+
+func (e Effect) Encode() ([]byte, error)
+    Encode validates the composition and returns a self-contained .vfx JSON
+    document with fully expanded layers. To play it directly, use Compile.
+
+func (e *Effect) Layer(name string) (*Layer, bool)
+    Layer returns an editable layer by its exact name. Look it up again after
+    adding, removing or reordering layers.
+
+type Emission struct {
+	At       string        `json:"at,omitempty"`
+	Delay    matrix.Float  `json:"delay,omitempty"`
+	Duration matrix.Float  `json:"duration,omitempty"`
+	Loop     bool          `json:"loop,omitempty"`
+	Bursts   []Burst       `json:"bursts,omitempty"`
+	Shape    string        `json:"shape,omitempty"`
+	Path     []matrix.Vec3 `json:"path,omitempty"`
+	// Surface vertices in triples. Winding determines the direction of
+	// NormalSpeed, which also works on the outward faces of a box.
+	Triangles   []matrix.Vec3 `json:"triangles,omitempty"`
+	NormalSpeed matrix.Float  `json:"normalSpeed,omitempty"`
+}
+    Emission schedules a layer's continuous rate and bursts. Times are in
+    seconds, rounded to the nearest tick. The first cycle starts at the named
+    effect marker (zero if At is empty) plus Delay. Neither repeats on loop.
+    A zero duration runs indefinitely. Path points and triangle vertices are
+    relative to the emitter plus its offset. Other shapes use the layer radius.
+
+type Event struct {
+	On              string       `json:"on"`
+	Source          string       `json:"source,omitempty"`
+	Name            string       `json:"name,omitempty"`
+	Count           int          `json:"count"`
+	InheritVelocity matrix.Float `json:"inheritVelocity,omitempty"`
+	Threshold       matrix.Float `json:"threshold,omitempty"`
+}
+    Event is an incoming birth rule on a receiving layer. Source names a
+    particle layer, except for trigger rules which listen for Name instead.
+    Threshold is either normalized age or distance between successive births.
+
+type Flipbook struct {
+	Columns int `json:"columns"`
+	Rows    int `json:"rows"`
+}
+    Flipbook plays a row-major sprite sheet once over each particle's lifetime.
+
+type GPUEvent struct {
+	// Has unexported fields.
+}
+    A graph dispatch follows a child's ancestry back to the original emitter.
+    The scheduler tracks counts per tick and rule, never individual event
+    particles. The device selects the contributing source and serial, reproduces
+    its launch and computes the positions and inherited velocities along the
+    path.
+
+type GPUMotion struct {
+	Kind                          uint32
+	Gain, Frequency, Speed        matrix.Float
+	Axis                          matrix.Vec3
+	Inward                        matrix.Float
+	Seed                          uint32
+	PointOffset, PointCount, Side uint32
+}
+    GPUMotion occupies three std430 lanes. Attract, repel and field reuse Axis
+    for their center. These and flock use Inward for the radius. PointOffset and
+    PointCount address entries in GPUPlan.Points, not bytes.
+
+type GPUPlan struct {
+	Schedule                      []uint32 // Immutable device event program. See NewResidentGPUPool.
+	Collision                     Collision
+	Event                         bool
+	RibbonSegments                int
+	Batched                       bool
+	Capacity                      int
+	Analytical, Procedural, Flock bool
+	Variable                      bool
+	MinLifetime                   matrix.Float
+	Lifetime, Radius, Shape       matrix.Float
+	Velocity, Spread              matrix.Vec3
+	Seed, Spawn                   uint32
+	Curve                         [samples]GPUStyle
+	Motion                        []GPUMotion
+	Points                        []matrix.Vec4 // Immutable, shared across leases, XYZ with zero padding.
+}
+    GPUPlan contains layer parameters. Layers with exposed style controls
+    reserve a private curve per lease, updated before sampling each tick.
+    Lifetime is the maximum lifetime in ticks and may be fractional. Seed is the
+    default folded layer seed. Use GPUStream.Seed when capturing a lease.
+
+type GPURequirements struct {
+	ScheduleWords                         int // Extra device-local storage when using NewResidentGPUPool.
+	EventTicks                            int // Maximum extra graph records after the tick directory.
+	Collision                             Collision
+	Event                                 bool
+	RibbonSegments                        int
+	Batched                               bool
+	Capacity, HistoryCapacity, PointCount int
+	Analytical, Procedural, Flock         bool
+	Variable                              bool
+}
+    GPURequirements describes one stream before allocating its pool. Device
+    limits apply to individual buffers, even when multiple layers share a pool.
+
+type GPUStream struct {
+	DrainTicks                   uint32 // Number of ticks since Stop, for resident schedules.
+	Parent                       *GPUEvent
+	Plan                         *GPUPlan
+	Tick, Generation, NextSerial uint64
+	Live                         int
+	Seed                         uint32 // Per-lease spawn and turbulence seed.
+
+	// Has unexported fields.
+}
+    GPUStream belongs to a single pool slot. Tick is the newest recorded
+    simulation tick (zero-based). Each restart changes Generation. Only fixed
+    lifetimes have contiguous live serials [NextSerial - Live, NextSerial).
+    Capture the fields and history before crossing to the render thread.
+
+func (s *GPUStream) EventTicks() int
+    EventTicks returns the maximum extra input records required by PackEvents.
+
+func (g *GPUStream) FlockSurvivors(age int) int
+    FlockSurvivors returns the population after deaths and before births on a
+    retained tick (age zero is the latest). It includes neighbors that may since
+    have expired, allowing replay across a render gap. Non-flock streams and
+    ages outside the retained history return zero.
+
+func (g *GPUStream) History() (older, newer []GPUTick)
+    History returns the time-ordered ring split at the wrap, oldest tick first.
+
+func (g *GPUStream) HistoryCapacity() int
+
+func (s *GPUStream) PackEvents(dst []GPUTick) int
+    PackEvents snapshots the route table and the required windows from the
+    lease's birth rings. Offsets are relative to the start of this table.
+
+func (s *GPUStream) WriteEventTicks(write func(at int, ticks []GPUTick), patch func(at int, seed, offset, count uint32)) int
+    WriteEventTicks streams the event table to a renderer without requiring
+    a temporary CPU copy when simulation and shader floats differ in width.
+    The ticks passed to write are read-only and valid only during the call.
+    patch updates the seed and history range of an already written header.
+
+type GPUStyle struct {
+	Color         matrix.Color
+	Width, Height matrix.Float
+	Reserved      [2]matrix.Float
+}
+    GPUStyle, GPUMotion and GPUTick are laid out in 16-byte lanes for Vulkan.
+
+type GPUTick struct {
+	Origin       matrix.Vec3
+	First        uint32
+	Acceleration matrix.Vec3
+	Count        uint32
+}
+    First is the low word of the first accepted serial for this tick.
+    Count is the number still alive, always a prefix of this tick's births.
+    Origin includes the layer offset and Acceleration includes wind. Analytical
+    event receivers reuse Acceleration for birth metadata (see gpu_events.go).
+
+type HeightField struct {
+	Width, Height int
+	Heights       []matrix.Float
+	Origin        matrix.Vec3
+	CellSize      matrix.Vec2
+}
+    HeightField borrows a row-major grid of terrain vertices. Heights are
+    relative to Origin.Y, and CellSize gives the vertex spacing along +X, +Z.
+    The two triangles of a cell share its (+X,0) to (0,+Z) diagonal.
+
+func (h *HeightField) Sweep(from, to matrix.Vec3) (Hit, bool)
+    Sweep implements CollisionQuery. Holes can be represented by NaN samples.
+
+type Hit struct {
+	Position, Normal matrix.Vec3
+	Fraction         matrix.Float
+}
+    Hit describes the first surface crossing along a segment. Fraction is zero
+    at the start and one at the end. Normal faces out of the collider.
+
+type Layer struct {
+	Name             string       `json:"name"`
+	Group            string       `json:"group,omitempty"`
+	Locked           bool         `json:"locked,omitempty"`
+	Bindings         []Binding    `json:"bindings,omitempty"`
+	Attach           string       `json:"attach,omitempty"`
+	Aim              string       `json:"aim,omitempty"`
+	Space            string       `json:"space,omitempty"`
+	InheritTransform bool         `json:"inheritTransform,omitempty"`
+	InheritVelocity  matrix.Float `json:"inheritVelocity,omitempty"`
+	RatePerUnit      matrix.Float `json:"ratePerUnit,omitempty"`
+	Collision        Collision    `json:"collision,omitzero"`
+	Events           []Event      `json:"events,omitempty"`
+	EventBudget      int          `json:"eventBudget,omitempty"`
+	Capacity         int          `json:"capacity"`
+	QualityPriority  string       `json:"qualityPriority,omitempty"`
+	Rate             matrix.Float `json:"rate"`
+	Lifetime         matrix.Vec2  `json:"lifetime"`
+	Offset           matrix.Vec3  `json:"offset"`
+	Radius           matrix.Float `json:"radius"`
+	Velocity         matrix.Vec3  `json:"velocity"`
+	Spread           matrix.Vec3  `json:"spread"`
+	Acceleration     matrix.Vec3  `json:"acceleration"`
+	WindResponse     matrix.Float `json:"windResponse"`
+	Emission         Emission     `json:"emission,omitzero"`
+	Motion           []Motion     `json:"motion,omitempty"`
+	Appearance       Appearance   `json:"appearance"`
+}
+    Layer timing uses seconds. Radius controls round shapes and box half extent.
+    Curves use normalized age and default to evenly spaced linear keys.
+
+func Beam(name string) Layer
+    Beam starts at the emitter and aims at an offset, or at Player.SetTarget.
+
+func Decal(name string) Layer
+    Decal projects down onto opaque receivers inside a shallow volume.
+
+func Distortion(name string) Layer
+    Distortion sends refractive heat ripples up from the source.
+
+func Light(name string) Layer
+    Light is a single unshadowed point light. Size is the influence radius.
+
+func Mesh(name string) Layer
+    Mesh scatters tumbling gems. Set Appearance.Mesh to use a project mesh.
+
+func Ribbon(name string) Layer
+    Ribbon draws a tapered trail behind each moving head.
+
+func Shockwave(name string) Layer
+    Shockwave emits one expanding ring of light just above the XZ plane.
+
+func Smoke(name string) Layer
+    Smoke emits a continuous wind-sensitive plume. The puffs broaden as they
+    rise, cooling from ember-lit brown to a translucent blue-gray.
+
+func Sparks(name string) Layer
+    Sparks emits hot upward streaks with occasional bursts. Wind bends the
+    streaks as they cool and fall.
+
+func Spiral(name string) Layer
+    Spiral sends a finite pulse of violet sparks up a ring. Negate the first
+    motion's strength to reverse the spin.
+
+func (l Layer) Clone(name string) Layer
+    Clone makes an independently editable variation. The name also selects the
+    layer's random stream.
+
+type LayerBudget struct {
+	Group           string       `json:"group,omitempty"`
+	Locked          bool         `json:"locked,omitempty"`
+	Name            string       `json:"name"`
+	QualityPriority string       `json:"qualityPriority"`
+	Capacity        int          `json:"capacity"`
+	Peak            uint64       `json:"peak"`
+	RatePerUnit     matrix.Float `json:"ratePerUnit,omitempty"`
+	EventBudget     int          `json:"eventBudget,omitempty"`
+}
+    Peak covers scheduled births at maximum lifetime. Distance and event births
+    depend on gameplay and are reported separately.
+
+type Motion struct {
+	Type      string        `json:"type"`
+	Strength  matrix.Float  `json:"strength"`
+	Frequency matrix.Float  `json:"frequency,omitempty"`
+	Speed     matrix.Float  `json:"speed,omitempty"`
+	Seed      uint32        `json:"seed,omitempty"`
+	Axis      matrix.Vec3   `json:"axis,omitzero"`
+	Center    matrix.Vec3   `json:"center,omitzero"` // Relative to the layer in simulation coordinates.
+	Radius    matrix.Float  `json:"radius,omitempty"`
+	Points    []matrix.Vec3 `json:"points,omitempty"` // Spline controls, morph targets or vector grid.
+}
+    Motion operations run in list order before acceleration and wind. Drag uses
+    an exponential decay rate in inverse seconds. Turbulence uses acceleration
+    per axis, cells per world unit and a drift in cells per second. Vortex
+    orbits the emitter axis at a signed angular speed in radians per second.
+    Attract, repel and field use centers relative to the layer origin. Flock
+    steers toward a bounded sample of neighbors. Oscillate uses amplitude and
+    Hz. Curl uses the same units as turbulence. Spline and morph blend velocity
+    toward layer-relative targets with strengths from zero to one.
+
+type Parameter struct {
+	Name    string       `json:"name"`
+	Type    string       `json:"type"`
+	Default matrix.Float `json:"default,omitzero"`
+	Min     matrix.Float `json:"min,omitzero"`
+	Max     matrix.Float `json:"max,omitzero"`
+	Color   matrix.Color `json:"color,omitzero"`
+	Vector  matrix.Vec3  `json:"vector,omitzero"`
+}
+    Parameter describes a named input shared by any number of layers. Float
+    inputs are bounded multipliers. Color and vector inputs use Color and Vector
+    as their respective defaults. Colors are linear RGBA in [0,1].
+
+func (p Parameter) ValidColor(value matrix.Color) bool
+
+func (p Parameter) ValidFloat(value matrix.Float) bool
+
+func (p Parameter) ValidVector(value matrix.Vec3) bool
+
+type ParameterSetter interface {
+	SetFloat(string, matrix.Float) bool
+	SetVector(string, matrix.Vec3) bool
+	SetColor(string, matrix.Color) bool
+	ResetParameters()
+}
+    ParameterSetter is implemented by Player and *effects.Playback.
+
+type ParameterValues map[string]any
+    ParameterValues is a sparse, name-keyed snapshot for editor previews,
+    stage instances and automation. Values are numbers, XYZ or RGBA arrays.
+    For per-frame gameplay use the typed setters directly.
+
+func (v ParameterValues) Apply(plan *Plan, dst ParameterSetter) error
+    Apply replaces all overrides on a playback of plan. Omitted names reset to
+    the author's defaults. Invalid input leaves the previous values intact.
+
+func (v ParameterValues) Clone() ParameterValues
+    Clone copies numeric arrays received from JSON and Lua. A nil snapshot
+    becomes an editable empty map.
+
+func (v ParameterValues) Compatible(plan *Plan) ParameterValues
+    Compatible retains only overrides still valid after changing an asset.
+
+func (v ParameterValues) Validate(plan *Plan) error
+    Validate checks the complete snapshot before any playback is changed.
+
+func (v ParameterValues) Value(p Parameter) Parameter
+    Value returns the parameter with its default replaced by a valid override.
+
+type Plan struct {
+	// Has unexported fields.
+}
+    Plan owns its baked curves and never retains the author's slices.
+
+func Campfire() (*Plan, error)
+
+func Compile(e Effect) (*Plan, error)
+
+func CompilePreset(id string) (*Plan, error)
+    CompilePreset compiles a built-in effect at load time. Share the resulting
+    plan across plays and reserve a pool before starting simulation.
+
+func Parse(data []byte) (*Plan, error)
+    Parse validates a .vfx source and bakes it into an immutable playback plan.
+
+func (p *Plan) Additive(i int) bool
+
+func (p *Plan) AnchorCount() int
+
+func (p *Plan) AnchorIndex(name string) int
+    AnchorIndex resolves a named input at binding time. -1 indicates an unknown
+    input.
+
+func (p *Plan) AtlasGrid(i int) (int, int)
+    AtlasGrid returns flipbook columns and rows before any voxel subdivision.
+
+func (p *Plan) CanReduceResolution(i int) bool
+    CanReduceResolution restricts low resolution shading to soft billboards.
+    Keep geometry, thin streaks, trails and sharp procedural shapes crisp.
+
+func (p *Plan) Capacity() int
+
+func (p *Plan) Cinematic(i int) Cinematic
+    Cinematic returns the resolved layer material. The zero value uses the
+    standard VFX pipeline. Authoring defaults remain implicit in the source.
+
+func (p *Plan) Decal(i int) bool
+
+func (p *Plan) Distortion(i int) bool
+
+func (p *Plan) FullQuad(i int) bool
+    FullQuad selects the four-vertex mesh for rectangular artwork and tiny
+    streaks. Other shapes can trim the transparent corners of the quad.
+
+func (p *Plan) GPULayers(count, minCapacity int) iter.Seq2[int, GPURequirements]
+    GPULayers yields the exact layer selection that NewGPUPool will use.
+
+func (p *Plan) HasGPULayers(count, minCapacity int) bool
+    HasGPULayers lets the host avoid initializing a compute pipeline for plans
+    that would only use CPU simulation.
+
+func (p *Plan) HasTrigger(name string) bool
+
+func (p *Plan) LayerBindings(i int) []Binding
+    LayerBindings returns a copy of the authored parameter connections for
+    inspector tools without exposing mutable playback state.
+
+func (p *Plan) LayerCapacity(i int) int
+
+func (p *Plan) LayerName(i int) string
+
+func (p *Plan) LayerQualityPriority(i int) string
+    LayerQualityPriority controls how density reductions affect GPU layers.
+    The pool's draw cap applies to every priority, including critical.
+
+func (p *Plan) Layers() int
+
+func (p *Plan) Light(i int) bool
+
+func (p *Plan) Mesh(i int) string
+
+func (p *Plan) MeshParticle(i int) bool
+
+func (p *Plan) Name() string
+
+func (p *Plan) NewGPUPool(count, minCapacity int) *Pool
+    NewGPUPool reserves GPU streams for eligible layers with at least
+    minCapacity slots (aggregate for dense batchable layers with at least 32
+    slots each). At most 64 dispatch groups share the pool's history budget.
+    Other layers still provide CPU sprites. Use NewPool instead when all
+    particles must be readable by the host.
+
+func (p *Plan) NewPool(count int) *Pool
+
+func (p *Plan) NewResidentGPUPool(count, minCapacity int) *Pool
+    NewResidentGPUPool uses device event scheduling for eligible graphs.
+    Their tick directories contain transforms and forces only. The renderer
+    must dispatch the schedule kernel before consuming these streams. Custom
+    renderers without a schedule pass should use NewGPUPool.
+
+func (p *Plan) Parameters() []Parameter
+    Parameters returns an independent copy in authoring order.
+
+func (p *Plan) RGBATexture(i int) bool
+    RGBATexture identifies the shapes that sample straight color and alpha in
+    vfx.frag. Other textured shapes multiply opacity by the red channel.
+
+func (p *Plan) RenderCapacity() int
+    RenderCapacity is the maximum instance count after expanding strips.
+
+func (p *Plan) Shard(i int) bool
+
+func (p *Plan) Texture(i int) string
+
+func (p *Plan) UsesDepthCollision(layer int) bool
+    UsesDepthCollision reports whether a layer targets rendered surfaces.
+
+func (p *Plan) UsesSceneCollision() bool
+    UsesSceneCollision reports whether CPU playback needs an external scene
+    query.
+
+func (p *Plan) UsesSpatialInputs() bool
+    UsesSpatialInputs reports whether this plan resolves attachment frames.
+    Simple attached effects can skip world matrix evaluation.
+
+func (p *Plan) Wind() matrix.Vec3
+
+type Player struct {
+	// Has unexported fields.
+}
+    Player is a generation-checked lease. A stale copy cannot stop a new user.
+
+func (h Player) BindAnchor(name string, transform *matrix.Transform) bool
+    BindAnchor borrows a transform until replaced, cleared or released. Resolve
+    by name only at bind time, then sample world matrices on the owning thread.
+
+func (h Player) CaptureCheckpoint(c *Checkpoint) bool
+    CaptureCheckpoint reuses storage after its first capture. The caller owns
+    invalidation when changing wind, targets, triggers or the preview path.
+
+func (h Player) CheckpointBytes() int64
+    CheckpointBytes estimates the full reserved payload before opting in.
+    Strip quads are derived on demand and aren't duplicated.
+
+func (h Player) ClearAnchor(name string) bool
+
+func (h Player) ClearTarget()
+    ClearTarget restores each beam's endpoint relative to its emitter.
+
+func (h Player) Dropped(layer int) uint64
+
+func (h Player) EmitterFrame(i int, origin matrix.Vec3) (matrix.Mat4, bool)
+    EmitterFrame returns the resolved emission volume pose for the last step.
+    Flat streams do not store poses, so supply the source position of that step.
+
+func (h Player) Finished() bool
+    Finished reports whether a one-shot or stopped player has drained.
+    An expired lease is always finished. This does not return it to the pool.
+
+func (h Player) GPUStream(layer int) *GPUStream
+    GPUStream borrows the GPU stream, or nil for CPU layers and expired leases.
+    Its contents, including the two History slices, are read-only until the next
+    mutation. Snapshot Plan.Curve as well for parameterized layers.
+
+func (h Player) Index() int
+    Index identifies the reserved slot for parallel resources such as GPU
+    streams. It is stable for the duration of this lease.
+
+func (h Player) Live(layer int) int
+    Live returns the logical population without requiring a GPU readback.
+
+func (h Player) Release()
+
+func (h Player) RenderSprites(layer int) []Sprite
+    RenderSprites borrows the packed draw stream. Strips expand on demand into
+    reserved memory, leaving the logical particles in Sprites untouched.
+
+func (h Player) ResetParameters()
+    ResetParameters restores the asset defaults without rewinding playback.
+    Restart keeps overrides. Each new lease starts with fresh defaults.
+
+func (h Player) Restart()
+    Restart preserves user parameters and rewinds all random streams.
+
+func (h Player) RestoreCheckpoint(c *Checkpoint) bool
+
+func (h Player) Seed() uint64
+    Seed returns the effective effect seed, or zero for an expired lease.
+
+func (h Player) SetAnchor(name string, pose matrix.Mat4) bool
+    SetAnchor places an external socket in world space. Unbound inputs use the
+    source pose. A beam with an unbound aim keeps its authored endpoint.
+
+func (h Player) SetCollisionQuery(query CollisionQuery) bool
+    SetCollisionQuery binds a synchronous world-space cast to this lease.
+    Restart preserves the binding. Release discards it. Pass nil to unbind.
+
+func (h Player) SetColor(name string, value matrix.Color) bool
+    SetColor multiplies the layer tint and opacity by linear RGBA on the next
+    tick.
+
+func (h Player) SetFloat(name string, value matrix.Float) bool
+    SetFloat changes a multiplier on the next fixed tick. Unknown names,
+    mismatched types, out-of-range values and expired leases return false.
+
+func (h Player) SetTarget(world matrix.Vec3) bool
+    SetTarget overrides all authored beam endpoints in world space. Restart
+    preserves this parameter. A new lease always starts with authored targets.
+
+func (h Player) SetVector(name string, value matrix.Vec3) bool
+    SetVector replaces the bound XYZ property on the next fixed tick.
+
+func (h Player) SetWind(wind matrix.Vec3) bool
+
+func (h Player) Sprites(layer int) []Sprite
+    Sprites borrows the live prefix until the next mutation. Its capacity is the
+    reserved CPU layer budget. GPU layers return nil. Consumers must treat the
+    slice as read-only.
+
+func (h Player) Step(dt float64, origin matrix.Vec3)
+    Step uses a translated source. StepTransform also supplies rotation and
+    scale. Excess births are dropped without creating a backlog.
+
+func (h Player) StepTransform(dt float64, source matrix.Mat4)
+    StepTransform supplies a world transform including parent or socket motion.
+    Invalid transforms cannot poison a pooled player's simulation.
+
+func (h Player) Stop()
+    Stop prevents future births. Continue stepping until Finished to let the
+    current particles fade out. Restart enables emission again.
+
+func (h Player) Trigger(name string) bool
+    Trigger queues a named burst at the source position of the next fixed tick.
+    A recognized trigger returns true even if its layer budget is full.
+
+func (h Player) Valid() bool
+
+type Pool struct {
+	// Has unexported fields.
+}
+    Pool reserves all simulation and sprite memory up front. Use it and its
+    handles on one thread, or synchronize ownership externally.
+
+func (p *Pool) Acquire() (Player, bool)
+    Acquire uses the fixed seed in the effect asset.
+
+func (p *Pool) AcquireInstance() (Player, bool)
+    AcquireInstance chooses a fresh random seed for this lease. Capture
+    Player.Seed to reproduce the instance later with AcquireSeeded.
+
+func (p *Pool) AcquireSeeded(seed uint64) (Player, bool)
+    AcquireSeeded plays as if the effect had been compiled with seed,
+    including zero. Restart reuses this seed. Other leases and the shared plan
+    are unchanged.
+
+func (p *Pool) SetThreads(threads *concurrent.Threads)
+    SetThreads enables parallel simulation on a borrowed, started worker pool.
+    Pass nil to return to serial execution (the default). Call from the owning
+    thread, outside Step and outside jobs on these workers. Stop the workers
+    only after the last Step. Small layers always run on the calling thread.
+
+type Preset struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Category    string  `json:"category"`
+	Description string  `json:"description"`
+	PreviewTime float64 `json:"previewTime"`
+}
+    Preset describes a complete effect. ID is stable across display-name
+    changes. PreviewTime is a suggested sample in seconds from a fresh start.
+
+func Library() []Preset
+    Library returns the built-in effects in gallery order. Unlike Recipes,
+    these are complete compositions with their own markers and random seeds.
+
+type Report struct {
+	Parameters     []Parameter   `json:"parameters,omitempty"`
+	Name           string        `json:"name"`
+	Capacity       int           `json:"capacity"`
+	Layers         []LayerBudget `json:"layers"`
+	Textures       []string      `json:"textures,omitempty"`
+	Meshes         []string      `json:"meshes,omitempty"`
+	RenderCapacity int           `json:"renderCapacity"`
+}
+    Report describes a checked source without reserving a player. Asset IDs
+    include those in unused recipes, even if all instances override them.
+
+func Validate(data []byte) (Report, error)
+    Validate uses the same compiler as Parse. No host, GPU or filesystem is
+    required. Only project texture and mesh IDs need resolving by the caller.
+
+type SignedDistanceField struct {
+	Distance func(matrix.Vec3) matrix.Float
+	Epsilon  matrix.Float
+}
+    SignedDistanceField samples true world-space distance to the nearest
+    surface, positive outside and negative inside. Epsilon is the contact
+    tolerance in world units and defaults to 0.0001. Overestimating distance can
+    skip a hit.
+
+func (s *SignedDistanceField) Sweep(from, to matrix.Vec3) (Hit, bool)
+    Sweep implements CollisionQuery by sphere tracing. Each sample bounds the
+    next safe step. Limit work to 64 steps and six samples for a contact normal.
+    Initial overlaps, invalid samples and exhausted traces count as misses.
+
+type Sprite struct {
+	Position                  matrix.Vec3
+	Phase                     matrix.Float
+	Color                     matrix.Color
+	Width, Height, Age, Shape matrix.Float
+	Velocity                  matrix.Vec3
+	Spin                      matrix.Float
+}
+    Sprite is the packed renderer contract, four vec4 lanes. Velocity orients
+    streaks in camera space. Phase is a stable per-particle noise coordinate.
+
+type TextureInfo struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Flipbook Flipbook `json:"flipbook,omitzero"`
+}
+    TextureInfo describes tintable artwork bundled with both tools and games.
+    A zero Flipbook denotes a single image.
+
+func BuiltinTexture(id string) (TextureInfo, bool)
+    BuiltinTexture looks up an exact ID. All other texture IDs are project
+    assets.
+
+func BuiltinTextures() []TextureInfo
+    BuiltinTextures lists the texture picker options without decoding pixels.
+

@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "name": "Arcane Charge",
+  "seed": 573,
+  "parameters": [
+    {"name": "charge", "type": "float", "min": 0, "max": 2, "default": 1},
+    {"name": "tint", "type": "color", "color": [0.34, 0.86, 1, 1]},
+    {"name": "drift", "type": "vector", "vector": [0.22, 0, 0]}
+  ],
+  "layers": [
+    {
+      "name": "Inscription", "capacity": 2, "lifetime": [3, 3], "offset": [0, 0.03, 0],
+      "emission": {"loop": true, "duration": 3, "bursts": [{"count": 1}]},
+      "appearance": {
+        "shape": "sigil", "blend": "additive", "size": [2.8, 3, 2.8],
+        "color": ["#ffe1ca"], "opacity": [0.68, 0.9, 0.68], "emission": 1.55
+      },
+      "bindings": [{"parameter": "charge", "target": "emission"}, {"parameter": "tint", "target": "color"}]
+    },
+    {
+      "name": "Crown", "capacity": 6, "rate": 2, "lifetime": [2.5, 2.5],
+      "offset": [0, 1.24, 0],
+      "appearance": {
+        "shape": "sprite", "texture": "builtin/vfx/orb", "blend": "additive",
+        "size": [0.25, 0.74, 0.92, 0.74, 0.25], "opacity": [0, 0.42, 0.95, 0.42, 0],
+        "color": ["#ffffff"], "emission": 1.8
+      },
+      "bindings": [{"parameter": "charge", "target": "size"}, {"parameter": "tint", "target": "color"}]
+    },
+    {
+      "name": "Filaments", "capacity": 32, "rate": 10, "radius": 0.83,
+      "lifetime": [1.35, 1.6], "velocity": [0, 1.08, 0], "emission": {"shape": "ring"},
+      "motion": [{"type": "vortex", "axis": [0, 1, 0], "strength": 3.2}],
+      "appearance": {
+        "shape": "ribbon", "segments": 19, "blend": "additive",
+        "size": [0.006, 0.016, 0.028, 0.004], "opacity": [0, 0.74, 0.9, 0],
+        "color": ["#6c62ff", "#d9dfff", "#ffb053"], "emission": 2
+      },
+      "bindings": [
+        {"parameter": "charge", "target": "motion.0.strength"},
+        {"parameter": "charge", "target": "rate"},
+        {"parameter": "tint", "target": "color"}
+      ]
+    },
+    {
+      "name": "Fireflies", "capacity": 576, "rate": 120, "radius": 1.05,
+      "lifetime": [1.1, 2.4], "velocity": [0, 1.14, 0], "spread": [0.26, 0.25, 0.26],
+      "motion": [{"type": "turbulence", "frequency": 1.6, "speed": 0.68, "strength": 0.8}],
+      "appearance": {
+        "shape": "sprite", "texture": "builtin/vfx/spark", "blend": "additive",
+        "size": [0.09, 0.22, 0.14, 0.05], "opacity": [0, 1, 0.95, 0],
+        "color": ["#fff7ca", "#ffdfb9", "#c4bcff"], "emission": 2.5
+      },
+      "bindings": [
+        {"parameter": "charge", "target": "rate"},
+        {"parameter": "charge", "target": "emission"},
+        {"parameter": "drift", "target": "acceleration"},
+        {"parameter": "tint", "target": "color"}
+      ]
+    },
+    {
+      "name": "Pulse", "recipe": "builtin/shockwave", "capacity": 4,
+      "emission": {"bursts": []}, "events": [{"on": "trigger", "name": "release", "count": 1}],
+      "appearance": {"color": ["#ffffff", "#d6eaff", "#a388ff"]},
+      "bindings": [{"parameter": "tint", "target": "color"}]
+    },
+    {
+      "name": "Starburst", "capacity": 480, "lifetime": [0.43, 0.92], "offset": [0, 1.24, 0],
+      "spread": [3.8, 3.6, 3.8], "events": [{"on": "trigger", "name": "release", "count": 120}],
+      "motion": [{"type": "drag", "strength": 1.1}],
+      "appearance": {
+        "shape": "spark", "blend": "additive", "aspect": 8, "size": [0.04, 0.025, 0.003],
+        "color": ["#fffed4", "#ffbf69", "#ff9b36"], "opacity": [1, 0.9, 0], "emission": 4
+      },
+      "bindings": [{"parameter": "charge", "target": "speed"}]
+    }
+  ]
+}

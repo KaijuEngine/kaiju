@@ -1,0 +1,223 @@
+package effects // import "kaijuengine.com/engine/effects"
+
+Package effects bridges compiled VFX to Kaiju's asset and drawing systems.
+
+CONSTANTS
+
+const (
+	VFXFull     = rendering.VFXFull
+	VFXHalf     = rendering.VFXHalf
+	VFXQuarter  = rendering.VFXQuarter
+	VFXAdaptive = rendering.VFXAdaptive
+)
+
+FUNCTIONS
+
+func BakeSurface(host *engine.Host, id string) ([]matrix.Vec3, error)
+    BakeSurface copies an indexed static mesh into Emission.Triangles in the
+    source's local coordinates, preserving winding, pivot and scale. Like a mesh
+    particle, id can select a named submesh, a primitive, or the built-in gem
+    (""). Only a project mesh needs a host. Bake again after editing the mesh to
+    update the self-contained snapshot. This is an authoring operation.
+
+func BakeSurfaceData(verts []rendering.Vertex, indices []uint32) ([]matrix.Vec3, error)
+    BakeSurfaceData accepts CPU-side mesh data, including geometry resolved by
+    the headless authoring session. It never mutates or retains either slice.
+
+func Load(host *engine.Host, id string) (*vfx.Plan, error)
+func PhysicsQuery(physics *engine.StagePhysics, filter box3d.QueryFilter) vfx.CollisionQuery
+    PhysicsQuery casts against the current stage, honoring the Box3D filter.
+    Bind once, then call on the simulation thread outside physics updates. The
+    returned query is dormant while physics is stopped. It reuses its scratch
+    space and follows the stage through restarts.
+
+func RefreshParticleMeshes(host *engine.Host, id string, submeshes []string) error
+    RefreshParticleMeshes updates existing mesh particle drawings on reimport.
+    Only decode a product if its default mesh or a named part is in use. The
+    mesh cache replaces buffers on the render thread, retaining live pointers.
+
+
+TYPES
+
+type Budget struct {
+	// RenderLayer selects the views that draw this effect. Zero uses the world layer.
+	RenderLayer rendering.RenderLayerMask
+	// Resolution is independent of simulation backend and particle count.
+	Resolution rendering.VFXResolution
+	// MotionVectors enables velocity reprojection of full-resolution cinematic
+	// surfaces in the primary temporal view. Volumes and distortion are excluded.
+	MotionVectors bool
+	// Overdraw replaces sprite shading with additive coverage for diagnostics.
+	Overdraw        bool
+	MaxDrawPerLayer int
+	TargetGPUFrame  time.Duration
+	MinPercent      int
+	// FixedPercent sets density and cinematic lighting without GPU feedback.
+	// Use zero for full quality or when TargetGPUFrame is enabled.
+	FixedPercent int
+	// TargetCoverage limits the estimated projected area in multiples of
+	// the viewport per GPU layer, lease and view. Lit materials also adapt
+	// per draw group, including CPU-simulated layers. Zero disables the estimate.
+	TargetCoverage matrix.Float
+}
+    Budget controls rendering and GPU simulation. Zero values preserve full
+    authored density and lighting. MaxDrawPerLayer bounds the output allocation
+    per layer, lease and view. TargetGPUFrame is a whole-device frame goal,
+    including other scene work. MinPercent is the lowest requested percentage
+    of the capped population under load (default 25). CPU layers always retain
+    their authored density.
+
+type Playback struct {
+	// Has unexported fields.
+}
+    Playback is a lease on one renderer binding. Close returns it to its pool.
+
+func New(host *engine.Host, p *vfx.Plan) (*Playback, error)
+    New is a convenience for one long-lived effect. For repeated plays use
+    Reserve.
+
+func NewBudgeted(host *engine.Host, p *vfx.Plan, budget Budget) (*Playback, error)
+    NewBudgeted reserves a single long-lived effect with the requested render
+    settings.
+
+func (b *Playback) Attach(e *engine.Entity)
+    Attach follows the entity on the simulation clock. Pass nil for manual
+    stepping.
+
+func (b *Playback) AttachBone(owner *engine.Entity, jointID int32) bool
+    AttachBone resolves a joint once after the skin has been initialized.
+    Bone transforms already include the entity and parent joint chain.
+
+func (b *Playback) AttachSocket(owner *engine.Entity, socket *matrix.Transform) bool
+    AttachSocket uses the owner's activation state and the socket's world pose.
+    Attach(nil) returns to manual stepping and drops the borrowed socket.
+
+func (b *Playback) BindAnchor(name string, transform *matrix.Transform) bool
+    BindAnchor follows an entity, bone or other transform on each Step.
+
+func (b *Playback) CaptureCheckpoint(c *vfx.Checkpoint) bool
+
+func (b *Playback) CheckpointBytes() int64
+
+func (b *Playback) ClearAnchor(name string) bool
+
+func (b *Playback) ClearTarget()
+    ClearTarget restores the authored endpoints relative to the source.
+
+func (b *Playback) Close()
+    Close also releases the registrations for a standalone playback.
+
+func (b *Playback) EmitterFrame(i int, origin matrix.Vec3) (matrix.Mat4, bool)
+
+func (b *Playback) Finished() bool
+
+func (b *Playback) GPUEventSchedule(layer int) bool
+    GPUEventSchedule reports whether this layer's event admission and indirect
+    dispatch are produced on the device. False also covers non-event layers.
+
+func (b *Playback) GPULayer(layer int) bool
+    GPULayer reports whether this lease uses GPU execution for a given layer.
+
+func (b *Playback) LayerExecution(layer int) string
+    LayerExecution reports the active simulation backend. Invalid layers and
+    expired leases have no execution mode.
+
+func (b *Playback) LayerLightingPercent(layer int) int
+    LayerLightingPercent returns the cinematic lighting tier after layer
+    priority and before view coverage. Zero indicates no lighting pass.
+
+func (b *Playback) LayerQualityPercent(layer int) int
+    LayerQualityPercent reports the requested percentage of this layer's capped
+    live count before per-view coverage, quantization and culling. CPU layers
+    return 100, invalid layers and leases zero.
+
+func (b *Playback) LayerStats(layer int) (live int, dropped uint64)
+    LayerStats reports the simulated population and births dropped since
+    restart, including hidden sprites. Stale leases and unknown layers return
+    zero.
+
+func (b *Playback) ResetParameters()
+
+func (b *Playback) Restart()
+
+func (b *Playback) RestoreCheckpoint(c *vfx.Checkpoint) bool
+
+func (b *Playback) Seed() uint64
+    Seed returns the effective effect seed, or zero for an expired lease.
+
+func (b *Playback) SetAnchor(name string, pose matrix.Mat4) bool
+
+func (b *Playback) SetCollisionQuery(query vfx.CollisionQuery) bool
+    SetCollisionQuery installs a world-space sweep for scene colliders on this
+    lease.
+
+func (b *Playback) SetColor(name string, value matrix.Color) bool
+
+func (b *Playback) SetFloat(name string, value matrix.Float) bool
+    Exposed inputs take effect together on the next simulation tick. Invalid
+    values and expired leases leave the current settings unchanged.
+
+func (b *Playback) SetLayerVisible(layer int, visible bool)
+    SetLayerVisible changes rendering without interrupting the layer's
+    simulation. SetVisible and entity attachment updates override individual
+    layer settings.
+
+func (b *Playback) SetTarget(world matrix.Vec3) bool
+    SetTarget aims all beams at a world point, including while paused.
+
+func (b *Playback) SetVector(name string, value matrix.Vec3) bool
+
+func (b *Playback) SetVisible(visible bool)
+
+func (b *Playback) SetWind(w matrix.Vec3) bool
+
+func (b *Playback) Step(dt float64, origin matrix.Vec3)
+
+func (b *Playback) StepTransform(dt float64, source matrix.Mat4)
+    StepTransform manually drives an effect from a source pose, including
+    rotation and scale on local and transform-inheriting layers.
+
+func (b *Playback) Stop()
+    Stop leaves the existing sprites to fade out. Close releases the lease.
+
+func (b *Playback) Trigger(name string) bool
+    Trigger queues named secondary births for the next simulation tick.
+
+type Pool struct {
+	// Has unexported fields.
+}
+    Pool retains drawing registrations and simulation storage between plays. It
+    and its leases belong to the host thread. Close the pool on scene teardown.
+
+func Reserve(host *engine.Host, p *vfx.Plan, count int) (*Pool, error)
+    Reserve chooses GPU simulation for large eligible layers when the device
+    supports it. Small batches stay on the CPU to avoid compute dispatch
+    overhead.
+
+func ReserveBudgeted(host *engine.Host, plan *vfx.Plan, count int, budget Budget) (*Pool, error)
+    ReserveBudgeted uses the same eligibility rules as Reserve. A positive
+    target enables automatic adjustment using completed GPU timestamp samples.
+
+func ReserveCPU(host *engine.Host, p *vfx.Plan, count int) (*Pool, error)
+    ReserveCPU keeps every layer on the CPU, including its original PCG stream.
+
+func ReserveGPU(host *engine.Host, p *vfx.Plan, count int) (*Pool, error)
+    ReserveGPU also considers small layers. Unsupported layers and devices fall
+    back to CPU playback. Use GPULayer to inspect the chosen path.
+
+func (p *Pool) Acquire() (Playback, bool)
+    Acquire uses the fixed seed in the effect asset.
+
+func (p *Pool) AcquireInstance() (Playback, bool)
+    AcquireInstance chooses a fresh random seed for the new playback.
+
+func (p *Pool) AcquireSeeded(seed uint64) (Playback, bool)
+    AcquireSeeded overrides the effect seed for this playback, including
+    restarts.
+
+func (p *Pool) Close()
+
+func (p *Pool) QualityPercent() int
+    QualityPercent reports the requested density before layer priorities.
+    The final visible population also depends on quantization and culling.
+

@@ -1,0 +1,4904 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The official documentation for the Kaiju game engine">
+      
+      
+        <meta name="author" content="Brent Farris">
+      
+      
+      
+        <link rel="prev" href="../stage/">
+      
+      
+        <link rel="next" href="../lighting/">
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.5.3, mkdocs-material-9.5.17">
+    
+    
+      
+        <title>Mesh Terrain - Kaiju Engine</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.bcfcd587.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.06af60db.min.css">
+      
+      
+
+  
+  
+  
+  
+  <style>:root{--md-annotation-icon:url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M22 12a10 10 0 0 1-10 10A10 10 0 0 1 2 12 10 10 0 0 1 12 2a10 10 0 0 1 10 10m-12 6 6-6-6-6-1.4 1.4 4.6 4.6-4.6 4.6L10 18Z"/></svg>');}</style>
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/style.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#mesh-terrain" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Kaiju Engine" class="md-header__button md-logo" aria-label="Kaiju Engine" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54Z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3V6m0 5h18v2H3v-2m0 5h18v2H3v-2Z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Kaiju Engine
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Mesh Terrain
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1M8 13h8v-2H8v2m9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1 0 1.71-1.39 3.1-3.1 3.1h-4V17h4a5 5 0 0 0 5-5 5 5 0 0 0-5-5Z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="red" data-md-color-accent="deep-orange"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h10a5 5 0 0 0 5-5 5 5 0 0 0-5-5m0 8a3 3 0 0 1-3-3 3 3 0 0 1 3-3 3 3 0 0 1 3 3 3 3 0 0 1-3 3Z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="red" data-md-color-accent="deep-orange"  aria-label="Switch to system preference"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Switch to system preference" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h10a5 5 0 0 0 5-5 5 5 0 0 0-5-5M7 15a3 3 0 0 1-3-3 3 3 0 0 1 3-3 3 3 0 0 1 3 3 3 3 0 0 1-3 3Z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var media,input,key,value,palette=__md_get("__palette");if(palette&&palette.color){"(prefers-color-scheme)"===palette.color.media&&(media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']"),palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent"));for([key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      <label class="md-header__button md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z"/></svg>
+      </label>
+      <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11h12Z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41Z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/KaijuEngine/kaiju" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.5.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2023 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81z"/></svg>
+  </div>
+  <div class="md-source__repository">
+    KaijuEngine/kaiju
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+  
+
+<nav class="md-nav md-nav--primary md-nav--integrated" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Kaiju Engine" class="md-nav__button md-logo" aria-label="Kaiju Engine" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54Z"/></svg>
+
+    </a>
+    Kaiju Engine
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/KaijuEngine/kaiju" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.5.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2023 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81z"/></svg>
+  </div>
+  <div class="md-source__repository">
+    KaijuEngine/kaiju
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../blog/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Blog
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Getting started
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            Getting started
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting_started/start_with_editor/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    With editor
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting_started/start_without_editor/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Without editor
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Kaiju Editor
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            Kaiju Editor
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Stage workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            Stage workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stage/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stage
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4_2" id="__nav_4_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Mesh Terrain workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4_2">
+            <span class="md-nav__icon md-icon"></span>
+            Mesh Terrain workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  <span class="md-ellipsis">
+    Mesh Terrain
+  </span>
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  <span class="md-ellipsis">
+    Mesh Terrain
+  </span>
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#open-a-saved-terrain" class="md-nav__link">
+    <span class="md-ellipsis">
+      Open a saved terrain
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#drop-terrain-onto-stage" class="md-nav__link">
+    <span class="md-ellipsis">
+      Drop terrain onto Stage
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#organize-terrain-assets" class="md-nav__link">
+    <span class="md-ellipsis">
+      Organize terrain assets
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#make-a-clearing" class="md-nav__link">
+    <span class="md-ellipsis">
+      Make a clearing
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cut-a-cave-or-a-tunnel" class="md-nav__link">
+    <span class="md-ellipsis">
+      Cut a cave or a tunnel
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#viewport-controls" class="md-nav__link">
+    <span class="md-ellipsis">
+      Viewport controls
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#work-with-layers" class="md-nav__link">
+    <span class="md-ellipsis">
+      Work with layers
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#continue-an-agents-terrain" class="md-nav__link">
+    <span class="md-ellipsis">
+      Continue an agent's terrain
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tool-presets-and-workspace-options" class="md-nav__link">
+    <span class="md-ellipsis">
+      Tool presets and workspace options
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tool-reference" class="md-nav__link">
+    <span class="md-ellipsis">
+      Tool reference
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Tool reference">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#create-edit-and-inspect" class="md-nav__link">
+    <span class="md-ellipsis">
+      Create, edit and inspect
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#modifiers" class="md-nav__link">
+    <span class="md-ellipsis">
+      Modifiers
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#sculpt-and-paint" class="md-nav__link">
+    <span class="md-ellipsis">
+      Sculpt and paint
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#foliage" class="md-nav__link">
+    <span class="md-ellipsis">
+      Foliage
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#build-profiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      Build profiles
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Build profiles">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#project-the-surface-onto-other-meshes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Project the surface onto other meshes
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#section-and-surface-options" class="md-nav__link">
+    <span class="md-ellipsis">
+      Section and surface options
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#authoring-and-runtime" class="md-nav__link">
+    <span class="md-ellipsis">
+      Authoring and runtime
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#automation" class="md-nav__link">
+    <span class="md-ellipsis">
+      Automation
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Automation">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#blend-ground-color-onto-nearby-rocks" class="md-nav__link">
+    <span class="md-ellipsis">
+      Blend ground color onto nearby rocks
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#capture-the-terrain-viewport" class="md-nav__link">
+    <span class="md-ellipsis">
+      Capture the terrain viewport
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#procedural-edits" class="md-nav__link">
+    <span class="md-ellipsis">
+      Procedural edits
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#visual-examples" class="md-nav__link">
+    <span class="md-ellipsis">
+      Visual examples
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#scope" class="md-nav__link">
+    <span class="md-ellipsis">
+      Scope
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_3" id="__nav_4_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Lighting workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_3">
+            <span class="md-nav__icon md-icon"></span>
+            Lighting workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lighting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lighting/profiles/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Profiles and overrides
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lighting/sky_and_ao/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sky & AO
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lighting/shadows/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Shadows and sun
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lighting/air_and_fog/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Air & fog
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lighting/materials/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Materials and reflections
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lighting/camera/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Camera and effects
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lighting/rays/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Rays (ray tracing)
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Content workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
+            <span class="md-nav__icon md-icon"></span>
+            Content workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../content/workspace/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Content workspace
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../content/reference_viewer/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Reference viewer
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../content/table_of_contents/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Table of contents
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_5" id="__nav_4_5_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Animation workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_5">
+            <span class="md-nav__icon md-icon"></span>
+            Animation workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../animation_paths/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion paths and onion skins
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motion_fx/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion FX
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_6" id="__nav_4_6_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    VFX (particles) workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_6">
+            <span class="md-nav__icon md-icon"></span>
+            VFX (particles) workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    VFX
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_7" id="__nav_4_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    UI Studio workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_7">
+            <span class="md-nav__icon md-icon"></span>
+            UI Studio workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI Studio
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui_scenarios/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Scenarios and review
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_8" id="__nav_4_8_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Material workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_8">
+            <span class="md-nav__icon md-icon"></span>
+            Material workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_studio/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material Studio
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_exploration/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visual authoring and exploration
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_sculpting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sculpting and masks
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../shading/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Shading
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_9" id="__nav_4_9_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Scripting workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_9">
+            <span class="md-nav__icon md-icon"></span>
+            Scripting workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scripting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run Lua scripts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scripting/preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Preview and review changes
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scripting/recording/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Record Stage actions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scripting/tools/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use and create tools
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_10" id="__nav_4_10_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Settings workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_10">
+            <span class="md-nav__icon md-icon"></span>
+            Settings workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Settings
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_11" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_11" id="__nav_4_11_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Programming
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_11_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_11">
+            <span class="md-nav__icon md-icon"></span>
+            Programming
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../programming/data_binding/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Data Binding
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../plugins/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Plugins
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Kaiju Engine
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            Kaiju Engine
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_1" id="__nav_5_1_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Setup and builds
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_1">
+            <span class="md-nav__icon md-icon"></span>
+            Setup and builds
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/design_goals/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Design goals
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/project_engines/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Choosing a project engine
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/build_from_source/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build from source
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/build_tags/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build tags
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/android/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Android input and storage
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_2" id="__nav_5_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Gameplay
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2">
+            <span class="md-nav__icon md-icon"></span>
+            Gameplay
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/gameplay_components/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Gameplay components
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/stage_references/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stage references
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/struct_ui_reflect_tags/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Inspector field tags
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/physics_constraints/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Physics constraints
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/navigation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Navigation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/automation_navigation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Test navigation with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/visibility/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visibility queries
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/world_markers/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    World markers
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_3" id="__nav_5_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Asset imports
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_3">
+            <span class="md-nav__icon md-icon"></span>
+            Asset imports
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/automation_assets/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Import assets with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/blender_reimport/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Blender reimport
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/fbx_importer/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    FBX importer
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_4" id="__nav_5_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Animation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_4">
+            <span class="md-nav__icon md-icon"></span>
+            Animation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/procedural_animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Procedural animation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/automation_animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animate and test transforms
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/animation_recipes/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion recipes and cue timing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/animation_analysis/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animation checks
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_5" id="__nav_5_5_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Rendering
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_5">
+            <span class="md-nav__icon md-icon"></span>
+            Rendering
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/runtime_drawing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Runtime drawing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/motion/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion graphics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/motion_automation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion automation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/motion_export/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Export Motion from Go
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/motion_performance/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion performance
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/render_targets/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Render targets and views
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/lighting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Lighting, atmosphere and camera
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/ray_tracing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Ray tracing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/virtualized_geometry/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Virtualized geometry
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_6" id="__nav_5_6_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Materials
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_6">
+            <span class="md-nav__icon md-icon"></span>
+            Materials
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/material_language/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material language and compiler
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/material_edits/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material graph edits
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/material_runtime/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material runtime
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/material_responses/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Gameplay responses
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/material_quality/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Quality profiles and baking
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/material_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/material_pbr_profile/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Profiling generated PBR
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_7" id="__nav_5_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    VFX (particles)
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_7">
+            <span class="md-nav__icon md-icon"></span>
+            VFX (particles)
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/vfx_gallery/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Effect gallery
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/vfx_production/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a layered effect
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/vfx_direction/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Direct and compare effects
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/vfx_materials/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Materials and textures
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/vfx_gpu_collision/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GPU collisions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/vfx_gpu_events/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GPU event graphs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/vfx_adaptive_lighting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Adaptive lighting
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/vfx_resolution/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Resolution and upsampling
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_8" id="__nav_5_8_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    UI
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_8">
+            <span class="md-nav__icon md-icon"></span>
+            UI
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/ui/kui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Native documents
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/ui/foundation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI Studio architecture
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/automation_ui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Author layouts with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/ui_checks/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Verify UI scenarios
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/ui_variations/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI proposals and protections
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/fonts/building_fonts/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Building new fonts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_8_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_8_7" id="__nav_5_8_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    HTML and CSS
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_8_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_8_7">
+            <span class="md-nav__icon md-icon"></span>
+            HTML and CSS
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/ui/writing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Writing layouts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/ui/preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Preview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/ui/go_access/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Go access
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/ui/html_attributes/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    HTML attributes
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_9" id="__nav_5_9_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Automation and testing
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_9">
+            <span class="md-nav__icon md-icon"></span>
+            Automation and testing
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/automation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Lua automation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/automation_mcp/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    MCP and gameplay testing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/visual_regression/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visual and performance regression tests
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_10" id="__nav_5_10_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Debugging
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_10">
+            <span class="md-nav__icon md-icon"></span>
+            Debugging
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/live_game_preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Live game preview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/entity_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Entity diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/audio_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Audio diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/vulkan_validation_layers/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Vulkan validation layers
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/crash_reporting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Desktop crash reporting
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_11" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_11" id="__nav_5_11_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Performance
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_11_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_11">
+            <span class="md-nav__icon md-icon"></span>
+            Performance
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/performance_profiling/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Performance profiling
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/jungle_ruins_benchmark/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Jungle Ruins benchmark
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../engine/jungle_ruins_gpu_profile/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Jungle Ruins GPU profile
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    API
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Community
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            Community
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://github.com/KaijuEngine/kaiju" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GitHub
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://twitter.com/ShieldCrush" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Creator X
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://discord.gg/8rFPEu8U52" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Discord
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+  
+  
+
+
+<h1 id="mesh-terrain">Mesh Terrain</h1>
+<p>Use the <strong>Terrain</strong> tab to build a surface with cliffs, bridges or overhangs,
+paint it and scatter foliage. The authoring document holds an indexed triangle
+mesh, ordered layers, material references and foliage rules. The workspace
+replays the layers to preview each edit. <a href="../stage/">Stage</a> uses compiled
+mesh assets.</p>
+<p>For complete example scenes, <a href="../mesh_terrain_comparison/">build and compare Cinder Fold and Lantern Pass</a>.
+Both use editable terrain sources, Stage objects and Material Studio graphs.
+The <a href="../mesh_terrain_audit/">UE 5.9 audit</a> lists the tool mappings,
+measured defaults and outstanding differences.</p>
+<p><img alt="Terrain workspace with sculpt tools, the alpine river example and its three layers" src="../../img/mesh-terrain.png" /></p>
+<h2 id="open-a-saved-terrain">Open a saved terrain</h2>
+<p>In <strong>Content</strong>, select the <strong>Terrain</strong> asset type or search for
+<code>type:terrain</code>. Double-click a terrain thumbnail or right-click it and
+choose <strong>Open Terrain</strong>. The Details panel also offers <strong>Open in editor</strong>.
+For the island example, open <strong>LanternPass</strong> with the <strong>Terrain</strong> label.
+The <strong>RVT</strong> with the same name is a separate runtime virtual texture.
+Right-click it and choose <strong>Edit RVT</strong> to change texture settings.</p>
+<p>In <strong>Terrain</strong>, choose <strong>Open Terrain</strong>. Search by name or folder and click
+a thumbnail. The folder below each name distinguishes assets with the same
+name. The workspace shows the document name and its layers.</p>
+<p>Before switching, finish any active stroke and apply or discard the current
+preview. If the terrain has unsaved edits, choose <strong>Save</strong> to keep them and
+switch, <strong>Discard</strong> to switch without saving, or <strong>Cancel</strong> to keep editing
+the current terrain. If saving fails, the current terrain stays open.</p>
+<h2 id="drop-terrain-onto-stage">Drop terrain onto Stage</h2>
+<p>Save any edits in <strong>Terrain</strong> first. In <strong>Stage</strong>, drag the terrain thumbnail
+from the <strong>Content</strong> shelf into the viewport. From the full <strong>Content</strong>
+workspace, start dragging the thumbnail and hover over the <strong>Stage</strong> tab
+until it opens. Keep holding the mouse button and release over the viewport.
+Double-clicking the thumbnail opens the source in <strong>Terrain</strong>.</p>
+<p>The editor builds the terrain and places its pivot at the drop point. A
+nonzero pivot offsets the root's position. Move the root to move the whole
+terrain. Drop the same asset again to create another independently movable
+placement linked to the same source. Save the Stage to keep the placements.</p>
+<p><strong>Publish to Stage</strong> refreshes every linked placement on the open Stage
+and keeps each root's transform. If you delete the first placement, publishing
+updates the remaining ones. It creates a root only when none remain.
+Existing runtime virtual texture volumes keep their bounds. Check coverage
+after moving or adding terrain and use <strong>Fit</strong> if needed.</p>
+<h2 id="organize-terrain-assets">Organize terrain assets</h2>
+<p>The first <strong>Save</strong> uses the current Content folder. At the Content root,
+it defaults to <code>Content/Terrains</code>. Set <strong>Save folder</strong> in the Terrain
+inspector to choose another folder under <code>Content</code>. Later saves update
+the existing asset. To make an independent copy, change <strong>Name</strong> and
+choose <strong>Save as</strong>. The copy defaults to the original asset's folder.</p>
+<p>To reorganize an existing asset, use <strong>New folder</strong> in <strong>Content</strong>.
+Right-click the terrain and choose <strong>Move to Folder...</strong>. To rename it,
+select it and edit <strong>Name</strong> in Details. Both operations preserve the
+terrain's identity and existing Stage links.</p>
+<p>When you open an older project in the editor, it migrates files such as
+<code>database/terrain/LanternPass.terrain.json</code> to
+<code>Content/Terrains/LanternPass.terrain</code> and keeps the old file with a
+<code>.migrated</code> suffix. If the destination contains a different terrain, check
+the editor log. The editor keeps both sources intact.</p>
+<h2 id="make-a-clearing">Make a clearing</h2>
+<ol>
+<li>Open <strong>Terrain</strong> and give the document a name. Under <strong>Create</strong>,
+   choose <strong>Rectangle</strong>. Set size to <code>32, 1, 32</code>, segments to <code>64</code> and
+   choose <strong>Apply</strong>. The width and depth are X and Z. Y is up. Choose
+   <strong>Frame</strong> to fit the surface.</li>
+<li>Rename the new <strong>Sculpt</strong> layer to <strong>Hills</strong>. Choose <strong>Sculpt → Height Sculpt</strong>. Set a
+   radius of 6 and a strength of 0.5. Drag over a corner to raise the ground.
+   Use <strong>Height Flatten</strong> with a target of 0 and strength of 1 to clear a
+   level spot near the center.</li>
+<li>Add a <strong>Ground cover</strong> layer. Choose <strong>Paint → Attribute Paint</strong>.
+   Set the channel to <code>grass</code>, target to 1 and strength to 1. Paint a strip
+   around the clearing. Check <strong>Mask</strong> in the viewport. The warmest areas
+   have the highest weights.</li>
+<li>Choose <strong>Foliage → Add species</strong> and pick a static project mesh. Enter
+   <code>grass</code> as its <strong>Channel</strong>. Try density 0.5 and spacing 0.75. Choose <strong>Shaded</strong>
+   to see the mesh placements. Hide <strong>Ground cover</strong> to remove them, then
+   show it again. Changing the seed changes the layout.</li>
+<li>Choose <strong>Publish to Stage</strong>. This saves the terrain, builds the section
+   meshes and updates the open Stage. Save the Stage separately.
+   Move the camera around the clearing and check the compiled result.</li>
+</ol>
+<h2 id="cut-a-cave-or-a-tunnel">Cut a cave or a tunnel</h2>
+<p>The surface is an indexed triangle mesh. The floor, underside of an
+overhang and top of a hill can all occupy the same XZ coordinates. A
+heightmap is one way to create the starting geometry.</p>
+<ol>
+<li>Apply a <strong>Rectangle</strong> with size <code>20, 1, 20</code> and 32 segments.</li>
+<li>On the <strong>Sculpt</strong> layer choose <strong>Height Sculpt</strong>. Set center to
+   <code>0, 0, 0</code>, radius to 7, strength to 6 and falloff to 1. Click <strong>Apply</strong>
+   once to raise the hill.</li>
+<li>Add a layer named <strong>Cave</strong>. Leave its opacity at 1, blending at
+   <strong>Normal</strong> and mask empty. Under <strong>Modifiers → Boolean</strong>, choose
+   <strong>subtract</strong>. Set the cutter to <strong>cylinder</strong> with 16 segments,
+   size <code>3, 10, 3</code>, rotation <code>90, 0, 0</code> and center <code>0, 2.5, -3</code>.
+   <strong>Preview</strong> and orbit to the negative Z side to see the entrance.
+   <strong>Apply</strong> keeps the cut. Toggle the layer to restore the hill.</li>
+<li>To turn the cave into a through-tunnel, <strong>Load</strong> the Boolean operation,
+   set size to <code>3, 16, 3</code> and center to <code>0, 2.5, 0</code>, then <strong>Update</strong>.</li>
+<li>For more triangles near the entrance, use <strong>Modifiers → Remesh</strong>.
+   Choose <strong>tessellate</strong>, set <strong>Size</strong> to <code>0, 0, 0</code> and set <strong>Radius</strong>
+   to 1.2 for a spherical footprint. Click a point on the lip and set
+   <strong>Target edge</strong> to 0.25 with two iterations. Compare the <strong>Wireframe</strong>
+   preview before and after. Zero size and radius affect the whole mesh.
+   Use a new sculpt layer for further brush work.</li>
+</ol>
+<p>The <a href="../../examples/automation/mesh_terrain_cave.lua">arched tunnel example</a>
+uses a custom closed cutter and spline refinement along a ridge. Load
+<strong>Tunnel arch</strong> in <strong>Cave passage</strong> to adjust the cutter transform.
+Load <strong>Ridge detail</strong> in <strong>Sandstone ridge</strong> to adjust refinement. These
+two workspace captures show the same geometry.</p>
+<p><img alt="Arched passage under a sculpted ridge" src="../../img/mesh-terrain-cave.png" />
+<img alt="Wireframe showing the local change in triangle density" src="../../img/mesh-terrain-cave-wire.png" /></p>
+<h2 id="viewport-controls">Viewport controls</h2>
+<table>
+<thead>
+<tr>
+<th>Input</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Alt + drag, middle drag, wheel</td>
+<td>Orbit, pan and zoom the preview.</td>
+</tr>
+<tr>
+<td>Right mouse button</td>
+<td>Use the editor fly camera.</td>
+</tr>
+<tr>
+<td>F</td>
+<td>Frame the surface.</td>
+</tr>
+<tr>
+<td>[ or ]</td>
+<td>Decrease or increase the brush radius.</td>
+</tr>
+<tr>
+<td>Left drag</td>
+<td>Sculpt or paint. Releasing finishes one undoable stroke.</td>
+</tr>
+<tr>
+<td>Shift + drag</td>
+<td>Temporarily smooth the selected type of data.</td>
+</tr>
+<tr>
+<td>Ctrl or Command + drag</td>
+<td>Reverse a signed brush. Attribute Paint erases toward zero. Vertex Paint uses its selected secondary action.</td>
+</tr>
+<tr>
+<td>Escape during a stroke</td>
+<td>Cancel the entire stroke.</td>
+</tr>
+<tr>
+<td>Click with a placement tool</td>
+<td>Set the center and direction. Spline tools append a point. Choose <strong>Apply</strong> when ready.</td>
+</tr>
+<tr>
+<td>Ctrl + drag or Shift + click a spline or paint lasso point</td>
+<td>Move the nearest point or remove it. Escape cancels a drag.</td>
+</tr>
+</tbody>
+</table>
+<p>Hover over the mesh to inspect the surface position, triangle, section and
+weight under the pointer. A section boundary can share vertices with its
+neighbors. <strong>Wireframe</strong> displays the triangles. <strong>Sections</strong> colors each
+section separately. Click <strong>Shaded</strong> to cycle the preview. <strong>Paint</strong> shows
+unlit vertex colors. <strong>Diffuse</strong> lights those colors without reflections.
+<strong>Grey</strong> removes the paint and uses grazing light to reveal small ridges.
+<strong>Soft</strong> fills shadows with sky light. <strong>Normals</strong> maps the world-space
+normal's X, Y and Z components to red, green and blue. These modes leave
+the saved surface and its material unchanged.
+Use <strong>Edit → Mesh Inspector</strong> to check dimensions, pivot, section count,
+open edges and non-manifold edges. Click a face to select it and the
+nearest of its three vertices. Enter a <strong>Face ID</strong> or <strong>Vertex ID</strong> to
+inspect them independently. IDs start at 1 and match <code>terrain.sample</code> and
+<code>terrain.inspect{detail="surface"}</code>. The inspector shows the evaluated
+mesh, including a visible proposal. Discarding a proposal restores the
+accepted values.</p>
+<p>Choose <strong>Camera</strong> for exact framing. Set <strong>Eye</strong> and <strong>Target</strong> in terrain
+coordinates, or adjust yaw, pitch and zoom. <strong>Turn</strong> and <strong>Pan</strong> make
+relative adjustments. Set <strong>Display</strong> and <strong>Channel</strong> here to check a
+weight map without changing the active tool. Under <strong>Sample surface</strong>,
+choose <strong>Center</strong>, <strong>At pixel</strong> (measured from the top left) or <strong>Cast ray</strong>
+with an origin and direction. <strong>Limit</strong> sets the maximum sampling distance.</p>
+<h2 id="work-with-layers">Work with layers</h2>
+<p>The order in the document determines which geometry and weights each tool
+receives. A layer runs its operations in order, then runs its child layers.
+Hiding a parent also hides its children. Lock layers you want to protect
+from editing. Use <strong>Undo</strong> and <strong>Redo</strong> to review changes.
+<strong>Nest</strong> places a layer under its preceding sibling. <strong>Group</strong> wraps a layer
+in a new parent. <strong>Merge</strong> groups two adjacent layers and keeps both
+editable. Select a recorded operation, adjust its controls and use <strong>Update</strong>
+to replace that operation. <strong>Apply</strong> adds a new one.</p>
+<p>Use <strong>Preview</strong> in the left panel to try a new operation. To try a change
+to an existing one, select it in the right panel, choose <strong>Load</strong>, adjust
+the settings and choose <strong>Preview</strong> beside <strong>Update</strong>. Both previews update
+as you change the settings. Choose <strong>Apply</strong> or <strong>Update</strong> to keep the
+result. <strong>Discard preview</strong> returns to the last accepted version. Accept
+or discard a preview before saving or publishing.</p>
+<p>Use <strong>Label</strong> to name a specific operation, especially if a layer has
+several operations of the same type. To make a precise change to a path,
+enter a point number starting at 1 and edit <strong>Position</strong>. <strong>Insert</strong> adds
+the current <strong>Center</strong> after that point. <strong>Earlier</strong> and <strong>Later</strong> reorder
+the path. On a lattice, <strong>Edit cage</strong> exposes XYZ offsets. Click a grid
+intersection to select it and drag a colored axis to change the offset.
+Each release refreshes the same preview until you apply or discard it.</p>
+<p>Opacity blends the result of a layer and its children with the surface
+entering that layer. A layer mask multiplies that opacity per vertex.
+Use <strong>Invert mask</strong> to edit the complementary region. <strong>Normal</strong> keeps
+changes in either direction. <strong>Raise</strong> keeps only increases in local Y
+and <strong>Lower</strong> keeps only decreases. X and Z, vertex color and weight
+changes still follow opacity and mask.
+Paint the mask on an earlier layer. Hiding the layer removes its contribution
+to downstream masks. When no earlier layer supplies the channel, downstream
+tools read zero weight until you show the layer again.</p>
+<p>Keep operations that change topology or section membership on a separate,
+unmasked layer at full opacity with <strong>Normal</strong> blending. Start a fresh layer for sculpting or
+painting afterwards. <strong>Erase Layer</strong> restores the positions entering the
+current layer and requires the same vertex and triangle layout.</p>
+<h2 id="continue-an-agents-terrain">Continue an agent's terrain</h2>
+<p>Ask the agent for the source path and which layers drive the area you want
+to change. For example, try the <a href="../../engine/automation/#author-editable-terrain">Foothills walkthrough</a>.</p>
+<ol>
+<li>In <strong>Terrain</strong>, choose <strong>Open Terrain</strong> and click <strong>Foothills</strong>.
+   If the agent worked in your open document, check for a pending preview first.</li>
+<li>Select <strong>Glacial river</strong> in <strong>Layers</strong>. Select <strong>River bed</strong> in
+   <strong>Operations</strong>, choose <strong>Load</strong> and check that <strong>Channel</strong> is <code>river</code>.
+   The <strong>River banks</strong> and <strong>Shore mask</strong> splines have independent paths.</li>
+<li>Ctrl-drag a point slightly to move a bend. Choose <strong>Preview</strong> beside
+   <strong>Update</strong>, then <strong>Update</strong> to keep the changed course. <strong>Apply</strong> adds
+   another operation. For larger changes, adjust the same point on the
+   bank and shoreline paths too.</li>
+<li>Save, reopen and check the new point positions and label. If the next
+   agent will attach to the same editor, it can also read unsaved changes.
+   Tell it which document you are editing and what should stay fixed.</li>
+</ol>
+<p>For example, ask “Deepen the River bed spline in Glacial river to 0.48.
+Keep the points, bank width and my meadow painting. Show me a preview
+before updating the terrain.” The <a href="../../examples/automation/mesh_terrain_followup.lua">follow-up script</a>
+checks the layer and operation against your latest work and changes only
+the depth. The viewport previews the proposal while the tool controls
+still show your current values. Choose <strong>Accept</strong> to
+keep the changes in one undo step, or <strong>Discard</strong> to return to
+your version. Saving the terrain records the editable source.
+<strong>Publish to Stage</strong> updates the game scene.</p>
+<p><img alt="Reviewing a proposed depth change for the River bed operation" src="../../img/mesh-terrain-proposal.png" /></p>
+<p>When sharing a project, include the terrain source and referenced Content
+assets with their manifests. A standalone rendered image or section GLB
+does not carry the layer stack.</p>
+<h2 id="tool-presets-and-workspace-options">Tool presets and workspace options</h2>
+<p>To hand off a brush, custom Boolean cutter or other mesh operation, choose
+<strong>Tool presets</strong>, enter a name and optional notes, and choose <strong>Add current
+settings</strong>. Save the terrain. Anyone opening it can select <strong>Load</strong> to
+adjust a copy, then preview and apply it. The palette includes captured
+mesh and image data. Loading a preset leaves existing operations alone.
+Use <strong>Update</strong> to overwrite a preset and <strong>Up</strong> or <strong>Down</strong> to order
+frequent tools. Undo and redo include palette edits.
+To reuse a brush alpha, height image or cutter on another compatible
+tool, select the preset and choose <strong>Use image or mesh only</strong>. The active
+tool keeps its other settings.</p>
+<p><strong>Workspace</strong> controls the current editor session. You can show the other
+palettes, shorten tab names, hide optional tools and snap placement clicks
+to an absolute grid in terrain units. Set <strong>Grid step</strong> to zero to disable
+snapping. Escape and workspace exit accept artist tool previews by default.
+Clear <strong>Esc accepts</strong> or <strong>Exit accepts</strong> to discard them instead.
+Automation trials and agent proposals require explicit acceptance.
+Clear <strong>Hide extras</strong> to show experimental tools. <strong>Relaunch last tool</strong>
+returns to the last committed operation or brush on the current revision.</p>
+<h2 id="tool-reference">Tool reference</h2>
+<p>The <a href="../mesh_terrain_audit/">Unreal 5.9 comparison</a> maps each
+reference palette to its controls and lists implementation differences.</p>
+<p>Coordinates are local to the terrain. Rotation fields use degrees. Mesh
+and raster inputs are snapshots. To pick up changes to a source, update
+the operation with a fresh snapshot.</p>
+<p>Choose <strong>Edit mesh snapshot</strong> to select a vertex or face by number and
+edit its attributes. <strong>New triangle snapshot</strong> starts a mesh from scratch.
+Duplicate vertices and add faces to extend it. The viewport marks the
+selection. The snapshot stores input normals. The evaluated surface
+recomputes shading normals from the geometry and normal groups.</p>
+<p>For an image, choose <strong>Edit pixels</strong> or start with <strong>New raster</strong>, set
+the dimensions and choose <strong>Create blank raster</strong>. Pixel coordinates and
+sample numbers start at 1 in the upper left. Samples run across each row.
+<strong>Value</strong> edits scalar height. <strong>Pixel RGBA</strong> accepts four numbers in
+red, green, blue, alpha order. Grayscale inputs start with RGB equal to
+height and alpha one. Editing RGBA stores colors independently of height.
+Use <strong>Height source</strong> on Texture to choose the displacement component.
+For example, choose green for elevation and write red and blue into
+separate <strong>Weight outputs</strong>. <strong>Alpha coverage</strong> multiplies displacement
+and output influence by alpha. Leave it off when copying raw alpha.
+Lua accepts <code>raster={width=1,height=1,values={.5},colors={{1,0,.25,1}}}</code>.
+Read <code>detail.colors</code> with <code>detail="raster"</code> and change a pixel with
+<code>inputEdits={{kind="sample",index=1,color={1,.5,0,1}}}</code>.
+Preview the changes, then use <strong>Update</strong> to revise the loaded operation
+or <strong>Apply</strong> to add another. Editing a snapshot leaves the original asset
+and other operations using it unchanged.</p>
+<p>Use <strong>Save JSON</strong> beside a mesh or raster to export its full-precision input.
+Use <strong>Load JSON</strong> to bring an edited snapshot back into the current tool, then
+choose <strong>Update</strong> or <strong>Apply</strong>. These files contain just the input. Tool
+settings, layer history and Stage links stay in the terrain document.</p>
+<p>The JSON object matches the <code>source</code> or <code>raster</code> field of a terrain script.
+Mesh indices start at zero. Optional fields include <code>normals</code>, <code>normalGroups</code>,
+<code>uvs</code>, <code>colors</code>, <code>weights</code>, <code>sections</code> and <code>pivot</code>. For example, this triangle
+can be loaded in <strong>Convert Mesh</strong>.</p>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="p">{</span><span class="nt">&quot;positions&quot;</span><span class="p">:[[</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">],[</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">2</span><span class="p">],[</span><span class="mi">2</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">]],</span><span class="nt">&quot;indices&quot;</span><span class="p">:[</span><span class="mi">0</span><span class="p">,</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">]}</span>
+</span></code></pre></div>
+<p>Raster values run left to right by row and can include signed heights.</p>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="p">{</span><span class="nt">&quot;width&quot;</span><span class="p">:</span><span class="mi">2</span><span class="p">,</span><span class="nt">&quot;height&quot;</span><span class="p">:</span><span class="mi">2</span><span class="p">,</span><span class="nt">&quot;values&quot;</span><span class="p">:[</span><span class="mf">-0.125</span><span class="p">,</span><span class="mf">0.25</span><span class="p">,</span><span class="mf">0.5</span><span class="p">,</span><span class="mi">1</span><span class="p">]}</span>
+</span></code></pre></div>
+<h3 id="create-edit-and-inspect">Create, edit and inspect</h3>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Usage</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rectangle</td>
+<td>Add a flat XZ grid. Set the total segments along each axis or enable <strong>Quads per section</strong> to set the resolution of each tile. Use <strong>Snap boundary</strong> to line up a neighboring edge.</td>
+</tr>
+<tr>
+<td>Draw Spline</td>
+<td>Draw a path without modifying the terrain. Click to add points, use <strong>tangent</strong> to drag handles, or <strong>freehand</strong> for continuous drawing. Enable <strong>Fit to surface</strong> for terrain-following paths. Give the path a unique label to use it in Spline, Spline Remesh or Water.</td>
+</tr>
+<tr>
+<td>Import Heightmap</td>
+<td>Set XZ extents and Y amplitude. The first row maps to the negative Z edge. Choose PNG, JPEG, BMP, WebP, SVG, KTX or unsigned little-endian R16. For R16, set pixel dimensions before loading. Set segments to zero to use the image resolution.</td>
+</tr>
+<tr>
+<td>Convert Mesh</td>
+<td>Add the source triangles. Source sections retain their IDs where possible. Choose a partition to divide the mesh spatially.</td>
+</tr>
+<tr>
+<td>Expand</td>
+<td>Extend along Translation, mirror the mesh or extrude along local outward directions. Use <strong>localSpan</strong> and pick a boundary between two corners. <strong>Even extrusion</strong> keeps perpendicular spacing at bends.</td>
+</tr>
+<tr>
+<td>Split</td>
+<td>Drag to assign triangles to a new section, or supply a destination section ID. Use zero radius for a plane split.</td>
+</tr>
+<tr>
+<td>Merge</td>
+<td>Combine all sections or select a pair. Use weld mode to join nearby boundary vertices.</td>
+</tr>
+<tr>
+<td>Stitch</td>
+<td>Weld boundaries within a tolerance, fill a hole or bridge borders. In <strong>weldSpan</strong> mode, click near the first edge and Shift-click near the second. Both borders can have different vertex counts.</td>
+</tr>
+<tr>
+<td>Resection</td>
+<td>Divide the terrain spatially. Enable <strong>Weld edges</strong> to join coincident borders first. Inspect the result in <strong>Sections</strong> view.</td>
+</tr>
+<tr>
+<td>Edit Pivot, Bake Transform</td>
+<td>Choose a bounds preset or enter a custom location. Apply scale, rotation and translation around this pivot. Optionally omit rotation or the uniform part of scale and recenter the pivot.</td>
+</tr>
+<tr>
+<td>Edit Attributes</td>
+<td>Smooth hard shading at coincident split vertices while keeping UVs, colors and weights separate. Choose <strong>all</strong> to smooth across sections or <strong>section</strong> and enter a section ID to affect only that section's vertices. Indices shared with another section keep their existing shading in section mode.</td>
+</tr>
+<tr>
+<td>Duplicate, Pattern</td>
+<td>Repeat a transform, or choose Count, Step or Packed spacing for a line, grid or circle. For placement at Center, clear Translation. Count uses Iterations for copies or columns. See <a href="../mesh_terrain_audit/shapes/#pattern">Pattern</a>.</td>
+</tr>
+<tr>
+<td>Shapes</td>
+<td>Add a box, sphere, cylinder, capsule, cone, torus, rectangle, disc, arrow or stairs. Size specifies full dimensions. Explicit radii, lengths and step sizes override automatic sizing. See <a href="../mesh_terrain_audit/shapes/#primitives">primitive controls</a>.</td>
+</tr>
+</tbody>
+</table>
+<p>For a rectangle, heightmap, converted mesh or resection, choose the number
+of sections along each axis or set a maximum triangle count per section.
+See the <a href="../mesh_terrain_audit/create_edit/">Create and Edit checklist</a> for
+the corresponding MCP settings and differences from Unreal Engine.</p>
+<h3 id="modifiers">Modifiers</h3>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Usage</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mesh</td>
+<td>Project onto a source mesh along a fixed axis, along vertex normals or toward the nearest point. Limit reach and choose how to blend heights.</td>
+</tr>
+<tr>
+<td>Texture</td>
+<td>Displace using a sampled height raster. Target sets the neutral level. Choose add, min, max or replace. Enter an earlier image label in <strong>Coverage image</strong> for a separate mask. Raise iterations to refine edges before displacement.</td>
+</tr>
+<tr>
+<td>Spline</td>
+<td>Supply points in order or reference a Draw Spline operation by label (<code>pathLabel</code>). Height follows the Y coordinates and radius sets the corridor width on either side. Closed paths fill their interior unless <strong>Outline only</strong> is enabled. Use a positive target to carve a channel or lake bed below the path.</td>
+</tr>
+<tr>
+<td>Water</td>
+<td>Choose <strong>river</strong> for a flowing path, <strong>lake</strong> for a closed shoreline or <strong>ocean</strong> for a flat rectangle. Pick a Material Studio graph for the separate surface. See <a href="../mesh_terrain_audit/water/">Water and surface queries</a> for knot editing, flow encoding, foliage exclusion and tracing.</td>
+</tr>
+<tr>
+<td>Brush</td>
+<td>Apply displacement in a sphere or project a mesh. Enter a group name in <strong>Sculpt source layer</strong> to project its sculpt and paint edits. Hide that group to use it only as a source.</td>
+</tr>
+<tr>
+<td>Noise</td>
+<td>Choose fractal, ridged, billow or sine noise. Adjust strength, seed, octaves, frequency on each axis, lacunarity, persistence, smoothing and gamma.</td>
+</tr>
+<tr>
+<td>Patch</td>
+<td>Pull the ground toward the center height, place multiple <strong>instances</strong> with the same settings, or use <strong>weight</strong> to paint a profile without changing the surface.</td>
+</tr>
+<tr>
+<td>Lattice</td>
+<td>Start with five cage points per axis. Use <strong>Edit cage</strong> to enter linear or cubic offsets. The X coordinate varies fastest, then Y, then Z. Changing resolution resamples offsets. Reducing resolution can lose detail.</td>
+</tr>
+<tr>
+<td>Boolean</td>
+<td><strong>Trim</strong> leaves an open boundary. <strong>Subtract</strong> builds the exposed interior of a cavity. <strong>Add</strong> joins geometry. Choose a box, cylinder, sphere or capsule, or supply a closed mesh with consistent winding. This operation requires an unmasked layer. Use <strong>Solid preview</strong> to inspect the cutter while editing or muting its operation.</td>
+</tr>
+<tr>
+<td>Remesh, Spline Remesh</td>
+<td><strong>Target edge</strong> (<code>frequency</code> in Lua) controls edge length. Tessellate splits long edges, with zero splitting every affected edge. Smooth also relaxes interior vertices. Remesh requires a positive target and can collapse short edges. Simplify collapses short edges only. Remesh uses a 3D radius or oriented box. Spline Remesh follows an XZ path from local points or <code>pathLabel</code>. Limit reach above and below a path to avoid affecting both the roof and floor.</td>
+</tr>
+</tbody>
+</table>
+<p>Use a named mask to limit a displacement or refinement. Mesh, Texture, Spline, Brush,
+Noise and Patch can write a named weight channel in place of displacement. Enable
+<strong>Move and paint</strong> to do both. Spline carving always moves the bed and can
+paint the submerged area. Use <strong>Weight outputs → Add output</strong> for additional
+channels in the same pass. Boolean writes those channels to its cap faces.
+For example, stamp a path into <code>road</code>, then use <code>road</code> to concentrate
+refinement along the route.</p>
+<p>For a Boolean near stacked surfaces, enable <strong>World bounds</strong>. All-zero
+<strong>Operator padding</strong> searches the full height column. Enter a positive
+value on any axis to restrict the search to the expanded box. Increase Y
+to include more surface above or below the cutter. Use <strong>Embedding → inside</strong>
+for a fully buried cavity when the box excludes the ground.</p>
+<p>See the <a href="../mesh_terrain_audit/modifiers/">modifier settings audit</a> for output
+options, tests and differences from the Unreal tools.</p>
+<h3 id="sculpt-and-paint">Sculpt and paint</h3>
+<p>The radius is in terrain units. Falloff specifies what fraction of that
+radius fades to zero. A falloff of 0 gives a hard edge. A falloff of 1
+starts the fade at the center. Use <strong>Connected only</strong> to avoid editing a second
+surface behind the one under the brush.</p>
+<p>Choose <strong>Spacing</strong> for distance-based stamps, <strong>Airbrush</strong> for timed
+stamps or <strong>Dots</strong> for one stamp per frame. <strong>Relative size</strong> sets the
+radius as a fraction of the longest terrain dimension. A zero value
+uses the radius in terrain units. <strong>Filter</strong> limits stamps to a section
+or a connected component. <strong>Lock borders</strong> protects open mesh edges.</p>
+<p>For height tools, <strong>T</strong> places the reference at the cursor. <strong>Shift+T</strong>
+also aligns the plane to the surface normal. <strong>Ctrl+Shift+T</strong> aligns it
+to the view. Enable <strong>Show guide</strong> to see and manipulate the reference.
+See the <a href="../mesh_terrain_audit/sculpt/">Sculpt settings checklist</a> for the
+complete control mapping and the remaining differences from UE.</p>
+<table>
+<thead>
+<tr>
+<th>Tools</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Offset, Move, Smooth, Pinch, Flatten, Erase Layer</td>
+<td>Displace along an axis, translate, relax neighbors, tighten a ridge, project to a plane or restore the layer input.</td>
+</tr>
+<tr>
+<td>Height Sculpt, Height Smooth, Height Flatten</td>
+<td>Work along the plane normal or radially from a sphere center. Height Flatten uses Target as a height or radius. From stroke uses the first hit instead.</td>
+</tr>
+<tr>
+<td>Slope Erode</td>
+<td>Move material on slopes above a threshold in degrees. Bias ranges from deposition at −1 to removal at 1.</td>
+</tr>
+<tr>
+<td>Inflate, Pull, Pull Sharp, Twist, Scale</td>
+<td>Push along vertex normals, drag with a soft or sharp center, rotate or resize the affected region.</td>
+</tr>
+<tr>
+<td>Smooth Fill, Plane, Sculpt View, Sculpt Max</td>
+<td>Smooth depressions, offset a flattening plane, displace along a view direction or limit displacement from the layer input.</td>
+</tr>
+<tr>
+<td>Attribute Paint, Smooth Paint, Erase Paint</td>
+<td>Paint a named scalar channel, soften its transitions or restore the layer input.</td>
+</tr>
+<tr>
+<td>Vertex Paint</td>
+<td>Paint vertex colors. The paint preview displays RGB with full opacity.</td>
+</tr>
+<tr>
+<td>Attribute Editor</td>
+<td>Add, fill, rename, copy, delete, invert, normalize or pack weights. These edits apply across the mesh.</td>
+</tr>
+</tbody>
+</table>
+<p>For <strong>Attribute Paint</strong> and <strong>Vertex Paint</strong>, switch modes to smooth, paint
+a single triangle, flood a connected island or fill a section or the whole
+mesh. Lasso uses a polygon of three or more points. Click to define the
+outline, then choose <strong>Apply</strong>. The projection can hit multiple sheets.
+Colors and weights on shared vertices also affect neighboring faces.</p>
+<p><strong>Vertex Paint</strong> starts with a red brush at full strength on the connected
+surface. Ctrl uses white erase by default. Both respond to pen pressure.
+Shift smooths at 0.25 strength. Enable <strong>Symmetry</strong> to mirror a brush stamp
+through the center of the mesh bounds. <strong>Auto</strong> checks for matching vertex
+positions along X, Z and Y in order. Choose a specific axis for asymmetric
+terrain. In <strong>section</strong> mode, <strong>Group layer</strong> accepts a captured group name.
+Leave it empty to paint the active section.</p>
+<p>Switching into or out of <strong>Lasso</strong> clears the point list so polygon corners
+cannot turn into brush stamps or vice versa. Other paint mode changes keep
+the list, even when the current mode ignores it. With <code>terrain.set_tool</code> or
+a <code>terrain.patch</code> update, supply <code>points</code> alongside <code>mode</code> to set a new list.
+A saved operation needs at least three points when switching into Lasso.</p>
+<p>To derive a weight from the evaluated terrain, use <strong>Attribute Editor</strong>
+with the <strong>height</strong> or <strong>slope</strong> action. Target marks the start and
+Strength sets the signed transition width. For example, a slope target of
+15 and strength of 25 produces zero on slopes up to 15° and full weight
+at 40° and above. Set strength to zero for a hard threshold.</p>
+<p>In <strong>Weight channels</strong>, select a name to check the range and number of
+vertices with positive weights. <strong>View</strong> displays the mask. <strong>Paint</strong>
+selects it for painting and <strong>Mask</strong> assigns it to the active tool.
+<strong>Mask layer</strong> and <strong>Mask species</strong> change the selected layer or species
+directly. Choose a channel produced before the layer that uses it.</p>
+<p>For texture-based blending, enter the desired names in <strong>Weight textures</strong>
+in the build profile. See <a href="../material_studio/#sample-terrain-weights">Sample terrain weights</a>
+for graph setup and UV limits. The <strong>RGBA weights</strong> field independently
+copies up to four weights into vertex color for rendering. Leave it blank
+to preserve the vertex tint.</p>
+<p>To drive a material from <code>grass</code>, add a final layer, choose <strong>Attribute
+Editor</strong>, enter <code>grass</code> in <strong>Channel</strong>, choose <strong>pack</strong> and enter <code>r</code> in
+<strong>Components</strong>. Apply the operation. The material can now read the weight
+from the red vertex color component. Use a separate pack operation for
+each channel and keep them after paint operations in the stack.</p>
+<h2 id="foliage">Foliage</h2>
+<p>Use <strong>Add species</strong> to pick a project mesh. Set <strong>Density</strong> to zero for
+manual planting only. Paint and Fill initialize a zero density to one.
+Choose a foliage tool and work on the selected species.</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Scatter</td>
+<td>Adjust distribution, filters and transforms. The preview regenerates from those settings.</td>
+</tr>
+<tr>
+<td>Paint</td>
+<td>Drag to paint density on the active layer. Hold Ctrl or Command to reduce it. Without an existing channel, the first stroke creates one and limits coverage to the painted region.</td>
+</tr>
+<tr>
+<td>Fill</td>
+<td>Click the surface to fill the species channel across the mesh and clear scatter exclusions. Other users of that channel receive the same edit.</td>
+</tr>
+<tr>
+<td>Single</td>
+<td>Click to pin a plant to a triangle. Explicit plants bypass scatter filters.</td>
+</tr>
+<tr>
+<td>Select, Lasso</td>
+<td>Click near one plant, or sweep the brush over many. Ctrl or Command toggles a single plant or subtracts from a lasso.</td>
+</tr>
+<tr>
+<td>Move</td>
+<td>Select plants, switch to Move and click a new center. Each plant snaps to the nearest surface.</td>
+</tr>
+<tr>
+<td>Erase</td>
+<td>Click to erase the selection or drag with no selection to thin the brush area. Erase density sets the fraction of species density to retain. Set it to zero to clear the brush area.</td>
+</tr>
+<tr>
+<td>Reapply</td>
+<td>Restore distribution or check individual filters and transforms. Enable Adjust density to multiply the count at stroke start by Density factor. A factor of 0.5 halves the count. Explicit selections bypass the density adjustment.</td>
+</tr>
+<tr>
+<td>Deselect</td>
+<td>Clear the current selection.</td>
+</tr>
+</tbody>
+</table>
+<p>Single and Move anchor each plant to the corners of a triangle. A sculpt
+keeps it attached. A topology edit that replaces those corners can hide
+the pin. Click <strong>Select invalid</strong> to find detached or floating plants of
+the active species. <strong>Snap selected</strong> or <strong>End</strong> in the viewport reattaches
+them to the nearest triangle and clears individual offsets. Detached pins
+use the last saved anchor. Rotation and scale overrides survive the repair.</p>
+<p>Use <strong>Previous</strong> and <strong>Next</strong> under the species settings to check pins
+and exclusions. Enter a local <strong>Pin target</strong> and choose <strong>Move</strong> to snap
+a pin to the nearest surface. <strong>Remove pin</strong> deletes a manual placement
+or restores the procedural rule for a moved or excluded plant.</p>
+<p>The scatter samples triangle area, so a vertical wall and a horizontal
+surface of the same area receive the same expected number of candidates
+before filtering. Each species has its own controls.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mesh, Material</td>
+<td>Choose a project mesh or a built-in primitive. A Material Studio surface is optional.</td>
+</tr>
+<tr>
+<td>Density</td>
+<td>Candidates per square unit. For example, density 0.25 on a flat 20 by 20 surface gives about 100 candidates.</td>
+</tr>
+<tr>
+<td>Channel</td>
+<td>Interpolated vertex weight acts as a probability. A missing named channel suppresses scatter. An empty channel allows the whole surface.</td>
+</tr>
+<tr>
+<td>Spacing</td>
+<td>Minimum 3D distance between plants of this species, including across section boundaries.</td>
+</tr>
+<tr>
+<td>Min / max slope</td>
+<td>Degrees from up. The default is 0 to 90. To grow plants on the underside of a bridge, try 100 to 180.</td>
+</tr>
+<tr>
+<td>Min / max height</td>
+<td>Elevation bounds before offset. Two zeros disable the filter.</td>
+</tr>
+<tr>
+<td>Min / max scale</td>
+<td>Uniform scale bounds. The default is 1.</td>
+</tr>
+<tr>
+<td>Offset, Align normal, Random yaw</td>
+<td>Move along the face normal, tilt local up to match the surface and vary the heading.</td>
+</tr>
+<tr>
+<td>Seed</td>
+<td>Reproduces the layout for the same mesh asset and triangle order. Retriangulation can move placements.</td>
+</tr>
+</tbody>
+</table>
+<p>One document accepts up to 128 species, one million candidates and
+100,000 placements. Reduce density if the candidate budget is exceeded.
+More spacing reduces the number of survivors.</p>
+<h2 id="build-profiles">Build profiles</h2>
+<p>Use <strong>Build profiles</strong> in the terrain panel to save different output
+settings on the same source. Set the material, collision, face budget,
+cell size and optional RGBA weights, enter a profile name and choose
+<strong>Add</strong>. <strong>Load</strong> copies a profile into the current build settings.
+<strong>Update</strong> overwrites the selected profile. Save the terrain before
+compiling or publishing. A profile has no effect until its settings are
+active. Loading a different profile and publishing updates all linked Stage roots.</p>
+<p>Use <strong>HLOD distance</strong> to combine distant sections into a shared, simplified
+mesh in Play. <strong>HLOD cell size</strong> controls the area grouped together and
+<strong>HLOD edge length</strong> controls how much detail to retain. After setting a
+positive distance, use <strong>Add HLOD level</strong> to build up to four proxy levels.
+Increase the distance and cell size at each step. Keep every switch below
+<strong>Stream distance</strong> when streaming is enabled. <strong>Remove last level</strong> drops
+the farthest added level. Setting the first distance to zero removes all
+levels. See <a href="../mesh_terrain_audit/layers/#regional-hlod">Regional HLOD</a>
+for a worked example, automatic defaults and runtime limits.</p>
+<h3 id="project-the-surface-onto-other-meshes">Project the surface onto other meshes</h3>
+<ol>
+<li>Create an <a href="../runtime_virtual_texture/">RVT asset</a> in <strong>Content</strong>.
+   Choose it in <strong>Write to RVT</strong>. Under <strong>Build profiles</strong>, choose up to
+   three more outputs if other meshes need different projections.</li>
+<li>Set <strong>Camera → Display</strong> to <strong>RVT</strong>. Choose <strong>RVT target</strong> to see a
+   configured asset's projected base color on the draft. The preview fits
+   the visible region in its own volume. It leaves the Stage and published
+   targets untouched. The selection follows the asset when its slot moves
+   and returns to the first available output if that asset is removed or
+   you change documents. <a href="../mesh_terrain_audit/foliage/#project-foliage-into-a-runtime-virtual-texture">Foliage writers</a>
+   can share a terrain target or supply a separate projection. A writer graph supplies the
+   surface attributes. Without RVT output pins the preview uses the
+   mesh's vertex colors.</li>
+<li><strong>Publish</strong> adds a writer to each terrain section. The first publication
+   creates a fitted Stage volume for each target that needs one. Other
+   meshes can share that volume. Publishing again preserves its bounds.
+   Use the Stage hierarchy's <strong>Fit</strong> action after moving the ground.</li>
+<li>Use an <strong>RVT Sample</strong> graph on a rock or another Stage object. Add a
+   <strong>TerrainVT</strong> component, enable <strong>Receiver</strong>, and assign the primary
+   asset you want to read. Check the contact in Stage and Play.</li>
+</ol>
+<p>Clearing <strong>Write to RVT</strong> clears all targets in the current profile.
+Publishing removes the generated writer bindings and keeps shared volumes.
+Retargeted components and receivers are artist-owned. The projection stores
+one surface per XZ location. Give overlapping cave floors separate volumes
+or use <a href="../streaming_virtual_textures/">streamed textures</a> directly on the
+cave mesh.</p>
+<p>In an attached Terrain workspace you can configure the same outputs
+through MCP. This example replaces the current targets with two existing
+assets. Substitute your own Content paths.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kd">local</span> <span class="n">t</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">terrain</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kd">local</span> <span class="n">r</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">rvt</span><span class="p">.</span><span class="n">open</span><span class="p">{</span><span class="n">path</span><span class="o">=</span><span class="s2">&quot;Content/Meadow.rvt&quot;</span><span class="p">}</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="kd">local</span> <span class="n">rock</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">rvt</span><span class="p">.</span><span class="n">open</span><span class="p">{</span><span class="n">path</span><span class="o">=</span><span class="s2">&quot;Content/Rock.rvt&quot;</span><span class="p">}</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="kd">local</span> <span class="n">d</span> <span class="o">=</span> <span class="n">t</span><span class="p">.</span><span class="n">current</span><span class="p">()</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">d</span> <span class="o">=</span> <span class="n">t</span><span class="p">.</span><span class="n">patch</span><span class="p">{</span><span class="n">revision</span><span class="o">=</span><span class="n">d</span><span class="p">.</span><span class="n">revision</span><span class="p">,</span> <span class="n">edits</span><span class="o">=</span><span class="p">{{</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>    <span class="n">op</span><span class="o">=</span><span class="s2">&quot;settings&quot;</span><span class="p">,</span> <span class="n">runtimeVirtualTexture</span><span class="o">=</span><span class="n">r</span><span class="p">.</span><span class="n">id</span><span class="p">,</span> <span class="n">additionalVirtualTextures</span><span class="o">=</span><span class="p">{</span><span class="n">rock</span><span class="p">.</span><span class="n">id</span><span class="p">}</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="p">}}}</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="kr">return</span> <span class="n">t</span><span class="p">.</span><span class="n">apply</span><span class="p">{</span><span class="n">revision</span><span class="o">=</span><span class="n">d</span><span class="p">.</span><span class="n">revision</span><span class="p">}</span>
+</span></code></pre></div>
+<p>In a separate call, use <code>kaiju.terrain.set_view{mode="RVT",rvtTarget=2}</code>
+to inspect Rock. This also works on an existing draft without editing it.
+Read <code>kaiju.terrain.view()</code> for <code>rvtTargets</code>. Slots 1–4 are the terrain
+outputs, including empty slots. Additional foliage targets start at 5.
+The one-based <code>rvtTarget</code> is 0 when no target is configured.
+Choose only populated slots. In RVT mode,
+<code>runtimeVirtualTexture</code> identifies the previewed asset and <code>rvt</code> reports
+page residency and pending work. Check <code>ready</code> and <code>rvt.resident</code>
+before capturing. Publishing and saving the Stage are separate actions.</p>
+<h3 id="section-and-surface-options">Section and surface options</h3>
+<ul>
+<li><strong>Cell size</strong> groups triangles into terrain-local XZ cells by centroid.
+  The compiler preserves the geometry of triangles crossing cell edges.
+  Zero keeps the authored spatial grouping.</li>
+<li><strong>Face budget</strong> subdivides large output sections after grid grouping.
+  Set both values to zero to retain the authored sections.</li>
+<li><strong>RGBA weights</strong> writes up to four named weight channels into compiled
+  vertex colors. For example, <code>grass,,rock</code> writes red and blue, preserving
+  green and alpha. The source retains its painted colors and original
+  weights. Inspect the result with a material that reads vertex colors.</li>
+<li><strong>Weight textures</strong> bakes up to 24 named weights into linear section
+  textures. Leave <strong>RGBA weights</strong> empty to retain the original vertex tint.
+  <strong>Weight texel size</strong> sets a target in terrain units per texel. Zero uses
+  one unit. The bake can remap UV0 to fit a section or separate overlapping
+  surfaces. See <a href="../material_studio/#sample-terrain-weights">weight sampling</a>
+  before combining the graph with other UV0 lookups.</li>
+<li><strong>Physics surfaces</strong> uses up to four names from <strong>Weight textures</strong> or
+  <strong>RGBA weights</strong> when collision is enabled. For example, with texture
+  channels <code>soil,gravel,grass,moss,snow,wetness</code> set physics surfaces to
+  <code>snow:43:0.8:0.2:0.5,wetness:81:0.1:0</code>. Each rule specifies the name,
+  surface ID, friction, restitution and optional minimum weight. The strongest
+  eligible triangle average wins, with ties going to the first rule.
+  Unpainted triangles use the rigidbody defaults and surface ID zero.
+  Leave <strong>RGBA weights</strong> blank to retain tint. The publisher creates a separate
+  collision mesh per section when any rule needs a texture-only channel.
+  Physics reads vertex weights before atlas filtering.</li>
+</ul>
+<p>Try the <a href="../../examples/automation/mesh_terrain.lua">Foothills example</a> with
+the asset ID of a saved <code>terrain-weights</code> preset in the <code>weights</code> parameter.
+The graph uses four weights in <code>atlas0</code> and two in <code>atlas1</code>. The final
+channel adjusts reflectance and roughness at the river. In Shaded, allow
+the section bake to finish after a stroke. The temporary editable mesh
+uses the unbound graph until the replacement sections are ready.</p>
+<h2 id="authoring-and-runtime">Authoring and runtime</h2>
+<p>Keep the editable <code>.terrain</code> asset and its folder's <code>.kaiju.json</code> manifest
+with the project. Runtime builds use the compiled assets. Each source can contain up to
+4 million vertices, 8 million triangles and 128 weight channels, subject
+to the 512 MiB source file limit. Repeated uses of a brush image or source
+mesh share the original snapshot in the file. The root, sections and foliage together
+must fit within the Stage limit of 100,000 total entities.</p>
+<p>Select a surface material authored in <a href="../material_studio/">Material Studio</a>
+or use the default opaque material. Vertex colors are part of each compiled
+mesh. Named weight channels remain in the authoring document. Terrain and
+foliage can share masks without creating extra materials.</p>
+<p>To build the meshes without changing the Stage, save the source and
+choose <strong>Compile sections</strong> below <strong>Material</strong>. <strong>Publish to Stage</strong> also
+builds the sections, so you can publish directly when ready.</p>
+<p>Compiled section assets live in <code>Content/MeshTerrain</code>. Identical section
+data can reuse a compiled asset. Treat <code>Weights-&lt;digest&gt;.ktx</code> and <code>Section-&lt;digest&gt;.glb</code> files as
+immutable. Enable <strong>Collision</strong> to add static mesh physics bodies to the
+sections. The importer enables
+<a href="../../engine/virtualized_geometry/">virtualized geometry</a> on those assets.
+In Stage, select <strong>Virtualized Geometry → Clusters</strong> and <strong>Show statistics</strong>
+to inspect detail selection. The editing viewport uses dynamic geometry
+so it can display strokes before compiling.
+Choose <strong>Clusters</strong> in <strong>Terrain</strong> for a diagnostic preview of the
+virtualized geometry cook. Picking always uses the editable surface.</p>
+<p><img alt="Colored virtualized geometry clusters on the same terrain" src="../../img/mesh-terrain-clusters.png" /></p>
+<p>Publishing finds linked Stage roots by terrain document ID.
+Each root's placement, section transforms
+and your own added children survive updates. Foliage children are
+individually editable in Stage, but publishing reapplies their transforms.
+Use <strong>Foliage → Move</strong> to keep an adjustment in the terrain source.
+Unlock the root and generated children before publishing and keep the
+generated children parented directly to the root.</p>
+<p>Use <strong>Save as</strong> with a new name to create a separately editable source. Run
+<strong>File → Validate authoring</strong> or <code>kaiju validate --project DIR</code> after
+saving. Validation replays the saved terrain sources, reports duplicate
+IDs and checks surface materials and foliage references, including hidden
+species. It checks compiled entities as part of Stage validation.</p>
+<h2 id="automation">Automation</h2>
+<p>Run the <a href="../../examples/automation/mesh_terrain.lua">Foothills script</a> to
+preview a private draft. It creates a ridge, paints a meadow and reports
+the evaluated mesh. Pass <code>tree</code> as a project mesh ID to add foliage.
+For a quick placement check, use a built-in mesh ID such as <code>sphere</code>.
+The other supported primitives are <code>texturable_cube</code>, <code>plane</code>, <code>cylinder</code>,
+<code>capsule</code>, <code>cone</code> and <code>arrow</code>.
+In a blank Terrain workspace, run either example with <code>--attach</code>
+and <code>step="preview"</code> to review the result before choosing <strong>Accept</strong>.</p>
+<div class="language-sh highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>kaiju<span class="w"> </span>run<span class="w"> </span>docs/examples/automation/mesh_terrain.lua<span class="w"> </span>--project<span class="w"> </span>DIR
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>kaiju<span class="w"> </span>run<span class="w"> </span>docs/examples/automation/mesh_terrain_cave.lua<span class="w"> </span>--attach<span class="w"> </span>--params<span class="w"> </span><span class="s1">&#39;{&quot;step&quot;:&quot;preview&quot;}&#39;</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>kaiju<span class="w"> </span><span class="nb">help</span><span class="w"> </span>terrain
+</span></code></pre></div>
+<p><code>kaiju.terrain.tools()</code> lists operation IDs. Start a private draft with
+<code>create</code> or <code>open</code>. In an attached editor, <code>current</code> starts from the active
+workspace. Pass the latest revision to each <code>patch</code>. Layer indices are
+one-based, with each parent followed by its descendants. Inspect the
+result with <code>inspect</code>, then <a href="../../engine/automation_mcp/#review-mesh-terrain-with-an-artist">propose a preview for review</a>
+or use <code>apply</code> for an undoable update to the original workspace.
+The example also demonstrates separate <code>save</code>, <code>compile</code> and
+<code>place</code> requests with <code>--allow-save</code>. Placement changes the Stage. Save the
+Stage to keep those changes.</p>
+<h3 id="blend-ground-color-onto-nearby-rocks">Blend ground color onto nearby rocks</h3>
+<p>The <a href="../../examples/automation/mesh_terrain_vt.lua">Mossbank example</a> creates
+an editable terrain, five rocks, a directional light and a camera in a
+new empty project. In linked mode, publication creates a shared
+<a href="../runtime_virtual_texture/">runtime virtual texture</a> volume. All five
+rocks reference the same Content asset. The script fits the volume
+to the ground hierarchy with two units of padding. The <strong>TerrainVT</strong>
+component's <strong>Enabled</strong> field switches participation in Stage and Play.
+Move a writer or a receiver in Stage to check the projection. A terrain
+section assigned a receiver keeps its receiver graph when republished.</p>
+<p>Run this PowerShell example from the repository root with a current
+editor build. It creates a fresh temporary project. Each step saves
+to the project. Run <strong>place</strong> once on an empty Stage.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nv">$kaiju</span> <span class="p">=</span> <span class="p">(</span><span class="nb">Resolve-Path</span> <span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span><span class="p">).</span><span class="n">Path</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="nv">$project</span> <span class="p">=</span> <span class="nb">Join-Path</span> <span class="nv">$env:TEMP</span> <span class="p">(</span><span class="s2">&quot;Mossbank-&quot;</span> <span class="p">+</span> <span class="no">[guid]</span><span class="p">::</span><span class="n">NewGuid</span><span class="p">())</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="s2">&quot;-newproject=$project&quot;</span> <span class="n">-projectname</span><span class="p">=</span><span class="n">Mossbank</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">validate</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="k">if</span> <span class="p">(</span><span class="nv">$LASTEXITCODE</span> <span class="o">-ne</span> <span class="n">0</span><span class="p">)</span> <span class="p">{</span> <span class="k">throw</span> <span class="s2">&quot;Mossbank setup failed&quot;</span> <span class="p">}</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="nv">$sample</span> <span class="p">=</span> <span class="s2">&quot;docs/examples/automation/mesh_terrain_vt.lua&quot;</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="k">foreach</span> <span class="p">(</span><span class="nv">$step</span> <span class="k">in</span> <span class="p">@(</span><span class="s2">&quot;rvt&quot;</span><span class="p">,</span><span class="s2">&quot;meadow&quot;</span><span class="p">,</span><span class="s2">&quot;rock&quot;</span><span class="p">,</span><span class="s2">&quot;save&quot;</span><span class="p">,</span><span class="s2">&quot;rockSave&quot;</span><span class="p">,</span><span class="s2">&quot;compile&quot;</span><span class="p">,</span><span class="s2">&quot;rockCompile&quot;</span><span class="p">,</span><span class="s2">&quot;place&quot;</span><span class="p">,</span><span class="s2">&quot;light&quot;</span><span class="p">))</span> <span class="p">{</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>    <span class="nv">$params</span> <span class="p">=</span> <span class="p">@{</span><span class="n">step</span><span class="p">=</span><span class="nv">$step</span><span class="p">;</span> <span class="n">linked</span><span class="p">=</span><span class="nv">$true</span><span class="p">}</span> <span class="p">|</span> <span class="nb">ConvertTo-Json</span> <span class="n">-Compress</span>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>    <span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">run</span> <span class="nv">$sample</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-allow-save</span> <span class="p">-</span><span class="n">-params</span> <span class="nv">$params</span>
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>    <span class="k">if</span> <span class="p">(</span><span class="nv">$LASTEXITCODE</span> <span class="o">-ne</span> <span class="n">0</span><span class="p">)</span> <span class="p">{</span> <span class="k">throw</span> <span class="s2">&quot;Mossbank failed at $step&quot;</span> <span class="p">}</span>
+</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="p">}</span>
+</span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">validate</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span>
+</span><span id="__span-4-13"><a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">render</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-target</span> <span class="n">production</span> <span class="p">-</span><span class="n">-camera</span> <span class="s2">&quot;Contact camera&quot;</span> <span class="p">-</span><span class="n">-width</span> <span class="n">1280</span> <span class="p">-</span><span class="n">-height</span> <span class="n">720</span> <span class="p">-</span><span class="n">-out</span> <span class="n">Mossbank</span><span class="p">.</span><span class="n">png</span>
+</span></code></pre></div>
+<p>In Stage, Play or a production capture, inspect the green band where each
+boulder meets the slope. To compare against bare stone, repeat the run
+command with <code>step</code> set to <code>off</code>, then restart Play or render again.
+Run the <code>on</code> step to restore the saved receivers. The
+<a href="../../examples/automation/mesh_terrain_vt_play.lua">Play checkpoint</a>
+uses the same camera and a fixed frame count.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">test</span> <span class="n">docs</span><span class="p">/</span><span class="n">examples</span><span class="p">/</span><span class="n">automation</span><span class="p">/</span><span class="n">mesh_terrain_vt_play</span><span class="p">.</span><span class="n">lua</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-launch</span> <span class="p">-</span><span class="n">-out</span> <span class="n">Mossbank-play</span><span class="p">.</span><span class="n">png</span>
+</span></code></pre></div>
+<p>The receiver reserves texture slots 0 and 1 for the page table and atlas.
+Standalone Material Studio preview uses the rock color until the Stage
+supplies those textures. The projection records the top surface's
+attributes and elevation, so stacked cave floors need independent shading
+from their mesh attributes.</p>
+<p>To exercise the legacy <a href="../material_studio/#blend-a-rock-into-terrain">Mesh Terrain Receiver graph</a>
+in a separate project, omit <code>linked</code> and skip the <code>rvt</code>, <code>rockSave</code>
+and <code>rockCompile</code> steps. Keep world-space bounds and volume names
+consistent across the writer and receiver components in this mode.</p>
+<p><img alt="Mossbank production render with grass color projected over the lower part of five boulders" src="../../img/mesh-terrain-vt.png" /></p>
+<h3 id="capture-the-terrain-viewport">Capture the terrain viewport</h3>
+<p>In an attached editor, capture the visible Mesh Terrain preview without the
+side panels. This includes a temporary tool preview and the current display
+mode. Check <code>ready</code> after opening a surface, finishing a brush stroke or
+switching to Clusters. Capture uses the viewport dimensions. The optional
+<code>settle</code> setting waits 0–300 frames and defaults to 3.</p>
+<div class="language-sh highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>kaiju<span class="w"> </span>inspect<span class="w"> </span>capture.targets<span class="w"> </span>--params<span class="w"> </span><span class="s1">&#39;{&quot;target&quot;:&quot;terrain&quot;}&#39;</span><span class="w"> </span>--attach
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>kaiju<span class="w"> </span>render<span class="w"> </span>--target<span class="w"> </span>terrain<span class="w"> </span>--out<span class="w"> </span>terrain.png<span class="w"> </span>--attach
+</span></code></pre></div>
+<p>For an unsigned little-endian R16 heightmap, give the exact sample counts.
+Use a project-relative image under <code>Imports/</code> or <code>Content/</code>. Omit raw
+dimensions for all other image formats. Kaiju uses the linear red channel
+for baked KTX data and grayscale for ordinary color images. Use
+<code>texture=assetID</code> in place of <code>image</code> for a project texture, including
+textures imported from a GLB. The operation retains a copy of the samples.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kd">local</span> <span class="n">t</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">terrain</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="kd">local</span> <span class="n">draft</span> <span class="o">=</span> <span class="n">t</span><span class="p">.</span><span class="n">create</span><span class="p">{</span><span class="n">name</span><span class="o">=</span><span class="s2">&quot;Relief&quot;</span><span class="p">,</span> <span class="n">empty</span><span class="o">=</span><span class="kc">true</span><span class="p">}</span>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="kd">local</span> <span class="n">relief</span> <span class="o">=</span> <span class="n">t</span><span class="p">.</span><span class="n">patch</span><span class="p">{</span><span class="n">revision</span><span class="o">=</span><span class="n">draft</span><span class="p">.</span><span class="n">revision</span><span class="p">,</span> <span class="n">edits</span><span class="o">=</span><span class="p">{{</span>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    <span class="n">op</span><span class="o">=</span><span class="s2">&quot;tool&quot;</span><span class="p">,</span> <span class="n">tool</span><span class="o">=</span><span class="s2">&quot;heightmap&quot;</span><span class="p">,</span> <span class="n">image</span><span class="o">=</span><span class="s2">&quot;Imports/hill.r16&quot;</span><span class="p">,</span>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="n">r16Width</span><span class="o">=</span><span class="mi">257</span><span class="p">,</span> <span class="n">r16Height</span><span class="o">=</span><span class="mi">257</span><span class="p">,</span> <span class="n">size</span><span class="o">=</span><span class="p">{</span><span class="mi">128</span><span class="p">,</span><span class="mi">12</span><span class="p">,</span><span class="mi">128</span><span class="p">}</span>
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="p">}}}</span>
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="kr">return</span> <span class="p">{</span><span class="n">mesh</span><span class="o">=</span><span class="n">relief</span><span class="p">,</span> <span class="n">corner</span><span class="o">=</span><span class="n">t</span><span class="p">.</span><span class="n">sample</span><span class="p">{</span><span class="n">vertex</span><span class="o">=</span><span class="mi">1</span><span class="p">}}</span>
+</span></code></pre></div>
+<p><code>terrain.list()</code> returns saved source paths. Use <code>terrain.inspect{path=path}</code>
+for layer settings and section counts. To edit individual plants, select
+candidate IDs with <code>terrain.select_foliage{index=1,center={0,0,0},radius=2}</code>.
+Use <code>lasso=true</code> for all candidates under the brush. Pass those IDs in
+<code>edit={action="move",candidates=ids,center={4,0,1}}</code> on a patch with
+<code>op="editFoliage",index=1</code>. To clear specific overrides, read
+<code>terrain.inspect{detail="pins",index=1}.detail.pins</code> and pass the chosen
+candidate IDs in <code>edit={action="reset",candidates=ids}</code>. Reset removes
+manual pins and restores procedural placement for moved or excluded plants.
+Pins with <code>attached=false</code> no longer match a triangle in the current mesh.</p>
+<h2 id="procedural-edits">Procedural edits</h2>
+<p><a href="../mesh_terrain_audit/pcg/">Query terrain points, write vertex positions and weights, or spawn patches
+and mesh projections</a> from editor Lua. Each
+generator replaces its own operations within a layer. Use a later subpriority
+for a generator that needs to read earlier results.</p>
+<h2 id="visual-examples">Visual examples</h2>
+<p><a href="../mesh_terrain_comparison/">Build and compare Lantern Pass and Cinder Fold</a>
+from an overlook, at ground level and during a short camera move.</p>
+<h2 id="scope">Scope</h2>
+<p>The reference workflow comes from Epic's
+<a href="https://dev.epicgames.com/community/learning/knowledge-base/nK7J/unreal-engine-introduction-to-mesh-terrain">Introduction to Mesh Terrain</a>
+and <a href="https://dev.epicgames.com/documentation/unreal-engine/crafting-mesh-terrain-in-unreal-engine">Crafting Mesh Terrain</a>.
+Kaiju uses its own project format, layer tree, Stage entities and renderer.
+Most edits replay the full terrain stack. Brush strokes on the final
+opaque layer can update incrementally. The editor does not stream an
+open world in authoring mode. Water creates separate river, lake and ocean
+surfaces. River and lake operations also carve the bed and write a mask.
+Kaiju does not import Unreal World Partition, Blueprint, PCG or runtime
+virtual texture assets.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    <script id="__config" type="application/json">{"base": "../..", "features": ["content.code.copy", "content.code.annotate", "navigation.sections", "navigation.instant", "toc.integrate"], "search": "../../assets/javascripts/workers/search.b8dbb3d2.min.js", "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.1e8ae164.min.js"></script>
+      
+        <script src="../../javascripts/script.js"></script>
+      
+    
+  </body>
+</html>

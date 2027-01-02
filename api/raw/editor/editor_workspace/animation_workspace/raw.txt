@@ -1,0 +1,67 @@
+package animation_workspace // import "kaijuengine.com/editor/editor_workspace/animation_workspace"
+
+
+CONSTANTS
+
+const ID = "animation"
+
+TYPES
+
+type Event = authoring.AnimationEvent
+
+type Field = authoring.AnimationField
+
+type Target = authoring.AnimationTarget
+
+type Workspace struct {
+	common_workspace.CommonWorkspace
+
+	// Has unexported fields.
+}
+
+func (w *Workspace) AnimateSelection()
+
+func (w *Workspace) AutomationPreviewStatus() (bool, bool)
+
+func (w *Workspace) Blur()
+
+func (w *Workspace) CheckRevision(token string) error
+
+func (w *Workspace) Close()
+
+func (w *Workspace) ContentGuidChanged(c project.ContentGuidChange)
+
+func (w *Workspace) Dirty() bool
+
+func (*Workspace) DisplayName() string
+
+func (*Workspace) Hotkeys() []common_workspace.HotKey
+
+func (*Workspace) ID() string
+
+func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error
+
+func (*Workspace) IsRequired() bool
+
+func (w *Workspace) Open()
+
+func (w *Workspace) OpenAsset(id string)
+
+func (w *Workspace) Publish(a authoring.AnimationAsset, options session.Args)
+
+func (w *Workspace) Redo()
+
+func (w *Workspace) Save(asCopy bool) error
+
+func (w *Workspace) Shutdown()
+
+func (w *Workspace) Snapshot() (session.Args, error)
+
+func (w *Workspace) StageChanged()
+
+func (w *Workspace) Undo()
+
+func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange
+
+func (w *Workspace) Update(dt float64)
+

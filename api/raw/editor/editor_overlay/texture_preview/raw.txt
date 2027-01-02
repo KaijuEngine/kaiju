@@ -1,0 +1,64 @@
+package texture_preview // import "kaijuengine.com/editor/editor_overlay/texture_preview"
+
+
+CONSTANTS
+
+const (
+	// WheelZoomFactor matches UI Studio's mouse-wheel zoom sensitivity.
+	WheelZoomFactor = float32(1.15)
+)
+
+FUNCTIONS
+
+func FilterFromName(name string) textures.Filter
+    FilterFromName converts a content database filter string into a texture
+    filter constant.
+
+
+TYPES
+
+type Config struct {
+	AssetID string
+	Name    string
+	Filter  textures.Filter
+	OnClose func()
+}
+
+type Overlay struct {
+	// Has unexported fields.
+}
+    Overlay is a read-only, interactive modal viewer for inspecting a texture
+    asset at its original aspect ratio with checkerboard transparency backing.
+
+func Show(host *engine.Host, cfg Config) (*Overlay, error)
+    Show creates and displays the texture preview overlay.
+
+func (o *Overlay) Close()
+    Close destroys the overlay UI resources and invokes OnClose once. Shared
+    textures in TextureCache are intentionally preserved.
+
+func (o *Overlay) CloseSilent()
+    CloseSilent destroys the overlay UI resources without invoking OnClose.
+
+func (o *Overlay) Element(id string) *document.Element
+
+func (o *Overlay) ErrorText() string
+
+func (o *Overlay) Fit()
+
+func (o *Overlay) FitZoom() float32
+
+func (o *Overlay) ImageRect() (x, y, w, h float32)
+
+func (o *Overlay) IsLoaded() bool
+
+func (o *Overlay) IsOpen() bool
+
+func (o *Overlay) Pan() matrix.Vec2
+
+func (o *Overlay) TextureSize() (int, int)
+
+func (o *Overlay) Zoom() float32
+
+func (o *Overlay) ZoomPercent() int
+

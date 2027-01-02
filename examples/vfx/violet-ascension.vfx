@@ -1,0 +1,188 @@
+{
+  "version": 1,
+  "name": "Violet Ascension",
+  "seed": 1689,
+  "markers": {"heart": 0.46, "release": 2.08},
+  "recipes": {
+    "rising-core": {
+      "capacity": 1, "lifetime": [1.73, 1.73],
+      "offset": [0, 0.67, 0], "velocity": [0, 0.7, 0], "acceleration": [0, -0.22, 0],
+      "emission": {"duration": 5, "loop": true, "bursts": [{"at": "heart", "count": 1}]},
+      "appearance": {
+        "shape": "orb", "size": [0, 0.51, 0.61, 0.82, 0.94, 1.14, 1.42],
+        "color": ["#761dff", "#8112ff", "#510dff", "#b82eff"], "opacity": [0, 1, 1, 1]
+      }
+    }
+  },
+  "layers": [
+    {
+      "name": "Astral seal", "capacity": 1, "lifetime": [4.1, 4.1],
+      "offset": [0, 0.025, 0],
+      "emission": {"duration": 5, "loop": true, "bursts": [{"count": 1}]},
+      "appearance": {
+        "shape": "sigil", "blend": "additive", "size": [0.12, 4.28, 4.12, 4.14, 4.25, 4.52, 4.63, 4.7, 4.75],
+        "color": ["#540dff", "#7314ff", "#8337ff", "#3670ff", "#4114ff"],
+        "opacity": [0, 0.84, 0.66, 0.84, 1, 0.79, 0.6, 0.27, 0], "emission": 1.9
+      }
+    },
+    {
+      "name": "Violet radiance", "capacity": 1, "lifetime": [3.8, 3.8],
+      "offset": [0, 0.27, 0],
+      "emission": {"duration": 5, "loop": true, "bursts": [{"count": 1}]},
+      "appearance": {
+        "shape": "glow", "blend": "additive", "size": [0.2, 3.4, 4.6, 4.8, 5.4, 6.1, 5, 4, 3],
+        "color": ["#3013fe", "#8f12ff", "#5b18fe"],
+        "opacity": [0, 0.08, 0.09, 0.09, 0.11, 0.4, 0.19, 0.12, 0], "softDistance": 0.38
+      }
+    },
+    {
+      "name": "Drifting incense", "capacity": 42, "lifetime": [1.15, 1.8],
+      "radius": 1.45, "velocity": [0, 0.25, 0], "spread": [0.26, 0.19, 0.26],
+      "emission": {"duration": 5, "loop": true, "bursts": [
+        {"time": 0.28, "count": 12}, {"time": 0.9, "count": 10},
+        {"time": 1.47, "count": 10}, {"at": "release", "count": 10}
+      ]},
+      "motion": [{"type": "turbulence", "frequency": 1.8, "speed": 0.94, "strength": 0.5}],
+      "appearance": {
+        "shape": "smoke", "softDistance": 0.24, "size": [0.18, 0.89, 1.25, 1.54],
+        "color": ["#693ae6", "#a360f5", "#432795"], "opacity": [0, 0.42, 0.23, 0]
+      }
+    },
+    {
+      "name": "Spiraling embers", "capacity": 272, "lifetime": [0.65, 1.56],
+      "radius": 1.46, "velocity": [0, 1.28, 0], "spread": [0, 0.72, 0],
+      "emission": {"duration": 5, "loop": true, "bursts": [
+        {"time": 0.34, "count": 18}, {"time": 0.49, "count": 17},
+        {"time": 0.65, "count": 19}, {"time": 0.79, "count": 18},
+        {"time": 0.92, "count": 20}, {"time": 1.09, "count": 24},
+        {"time": 1.28, "count": 24}, {"time": 1.42, "count": 25},
+        {"time": 1.62, "count": 26}, {"time": 1.84, "count": 27},
+        {"time": 2.04, "count": 32}
+      ]},
+      "motion": [
+        {"type": "vortex", "axis": [0, 1, 0], "strength": 2.05},
+        {"type": "turbulence", "frequency": 2.48, "speed": 1.4, "strength": 2.8}
+      ],
+      "appearance": {
+        "shape": "spark", "blend": "additive", "softDistance": 0.1, "aspect": 3.6,
+        "size": [0.01, 0.032, 0.017, 0.023, 0.008],
+        "color": ["#ff93e9", "#c95cff", "#a656ff", "#7224ff"],
+        "opacity": [0, 1, 0.82, 0.96, 0], "emission": 2.7
+      }
+    },
+    {
+      "name": "Rising lances", "capacity": 96, "lifetime": [0.47, 0.91],
+      "radius": 1.32, "velocity": [0, 2.98, 0], "spread": [0.25, 0.86, 0.25],
+      "acceleration": [0, 1.8, 0],
+      "emission": {"shape": "ring", "duration": 5, "loop": true, "bursts": [
+        {"time": 0.82, "count": 8}, {"time": 1.17, "count": 6},
+        {"time": 1.39, "count": 9}, {"time": 1.56, "count": 10},
+        {"time": 1.74, "count": 13}, {"time": 1.97, "count": 18},
+        {"at": "release", "time": 0.02, "count": 24}
+      ]},
+      "appearance": {
+        "shape": "spark", "blend": "additive", "softDistance": 0.19,
+        "size": [0, 0.036, 0.029, 0.014, 0], "aspect": 36,
+        "color": ["#a745ff", "#a376ff", "#6422fa"],
+        "opacity": [0, 0.88, 0.7, 0], "emission": 1.55
+      }
+    },
+    {
+      "name": "Heart of the seal", "recipe": "rising-core", "appearance": {"emission": 1.38}
+    },
+    {
+      "name": "Coronal glow", "recipe": "rising-core",
+      "appearance": {
+        "shape": "glow", "blend": "additive", "size": [0, 1.1, 1.24, 1.76, 1.92, 2.48, 3.12],
+        "color": ["#5416ff", "#a411ff", "#4c29ff", "#5b60ff"],
+        "opacity": [0, 0.16, 0.12, 0.15, 0.15, 0.16, 0.31]
+      }
+    },
+    {
+      "name": "Conduction", "capacity": 12, "lifetime": [0.21, 0.39],
+      "offset": [0, 0.78, 0],
+      "emission": {"duration": 5, "loop": true, "bursts": [
+        {"time": 0.88, "count": 2}, {"time": 1.19, "count": 3},
+        {"time": 1.45, "count": 2}, {"time": 1.61, "count": 3},
+        {"time": 1.74, "count": 4}, {"time": 1.94, "count": 4}
+      ]},
+      "appearance": {
+        "shape": "arc", "blend": "additive", "size": [4.08, 4.12, 4.11], "aspect": 0.37,
+        "color": ["#4c3aff", "#9122ff", "#471aff"], "opacity": [0, 1, 0.4, 0.89, 0], "emission": 1.35
+      }
+    },
+    {
+      "name": "Sky rupture", "capacity": 6, "lifetime": [0.21, 0.41],
+      "offset": [0, 3.84, 0],
+      "emission": {"duration": 5, "loop": true, "bursts": [
+        {"time": 1.28, "count": 1}, {"time": 1.68, "count": 2}, {"time": 2.04, "count": 3}
+      ]},
+      "appearance": {
+        "shape": "arc", "blend": "additive", "size": [3.2], "aspect": 1.51,
+        "color": ["#7726ff", "#708fff", "#5111ff"], "opacity": [0, 1, 0.63, 0.81, 0], "emission": 1.7
+      }
+    },
+    {
+      "name": "Shatter front", "recipe": "builtin/shockwave", "capacity": 2,
+      "offset": [0, 0.12, 0],
+      "emission": {"duration": 5, "loop": true, "bursts": [{"at": "release", "count": 1}, {"at": "release", "time": 0.15, "count": 1}]},
+      "appearance": {"size": [0.1, 3.7, 5.8, 7.1, 8.3]}
+    },
+    {
+      "name": "Rift teeth", "capacity": 18, "lifetime": [1.33, 1.65],
+      "offset": [0, 0.07, 0], "radius": 1.56, "velocity": [0, 0.52, 0], "spread": [0, 0.29, 0],
+      "emission": {"shape": "ring", "duration": 5, "loop": true, "bursts": [{"time": 0.81, "count": 11}, {"time": 1.13, "count": 7}]},
+      "motion": [{"type": "vortex", "axis": [0, 1, 0], "strength": -1.28}],
+      "appearance": {
+        "shape": "shard", "size": [0, 0.12, 0.19, 0.12, 0], "aspect": 3.1,
+        "color": ["#5f09ff", "#c26aff", "#3610ff"], "opacity": [0, 1, 1, 1, 0], "emission": 1.25
+      }
+    },
+    {
+      "name": "Release", "capacity": 1, "lifetime": [0.5, 0.5], "offset": [0, 1.52, 0],
+      "emission": {"duration": 5, "loop": true, "bursts": [{"at": "release", "time": 0.02, "count": 1}]},
+      "appearance": {
+        "shape": "glow", "blend": "additive", "softDistance": 0.3,
+        "size": [0.65, 4.95, 6.4, 6.8, 6.9], "color": ["#ffffff", "#abd6ff", "#6d19ff"],
+        "opacity": [0.36, 1, 0.26, 0.06, 0], "emission": 3.4
+      }
+    },
+    {
+      "name": "Starburst", "capacity": 180, "lifetime": [0.34, 1.1],
+      "offset": [0, 1.52, 0], "radius": 0.12, "velocity": [0, 0.89, 0], "spread": [3.95, 3.95, 3.95],
+      "emission": {"shape": "ball", "duration": 5, "loop": true, "bursts": [{"at": "release", "time": 0.02, "count": 180}]},
+      "motion": [{"type": "drag", "strength": 1.4}],
+      "appearance": {
+        "shape": "spark", "blend": "additive", "softDistance": 0.2, "size": [0.028, 0.021, 0.004, 0], "aspect": 12,
+        "color": ["#fff9e1", "#a2e9ff", "#9856ff"], "opacity": [1, 0.91, 0.63, 0], "emission": 2.7
+      }
+    },
+    {
+      "name": "Obsidian splinters", "capacity": 36, "lifetime": [1.4, 2.45],
+      "offset": [0, 0.78, 0], "radius": 1.24, "velocity": [0, 0.74, 0], "spread": [0.66, 0.53, 0.66],
+      "emission": {"shape": "ball", "duration": 5, "loop": true, "bursts": [
+        {"at": "release", "time": 0.06, "count": 19}, {"at": "release", "time": 0.22, "count": 17}
+      ]},
+      "motion": [
+        {"type": "drag", "strength": 0.72},
+        {"type": "turbulence", "frequency": 1.85, "speed": 0.81, "strength": 1.15}
+      ],
+      "appearance": {
+        "shape": "shard", "softDistance": 0.14, "aspect": 2.35, "size": [0, 0.22, 0.18, 0.19, 0.09, 0],
+        "color": ["#a84fff", "#3191ff", "#942dff", "#400cff"], "opacity": [0, 1, 1, 1, 0.72, 0], "emission": 1.8
+      }
+    },
+    {
+      "name": "Plasma splinters", "capacity": 252, "lifetime": [0.6, 1.45],
+      "offset": [0, 0.46, 0], "radius": 1.17, "velocity": [0, 1.06, 0], "spread": [0.38, 0.8, 0.38],
+      "emission": {"shape": "ball", "duration": 5, "loop": true, "bursts": [
+        {"at": "release", "time": 0.1, "count": 99}, {"at": "release", "time": 0.56, "count": 78}, {"at": "release", "time": 1.02, "count": 75}
+      ]},
+      "motion": [{"type": "vortex", "axis": [0, 1, 0], "strength": 1.75}],
+      "appearance": {
+        "shape": "spark", "blend": "additive", "size": [0.01, 0.027, 0.013, 0], "aspect": 4.6,
+        "color": ["#ff7fff", "#589eff", "#591cff"], "opacity": [0, 1, 0.8, 0], "emission": 2.4
+      }
+    }
+  ]
+}

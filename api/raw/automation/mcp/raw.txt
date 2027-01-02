@@ -1,0 +1,41 @@
+package mcp // import "kaijuengine.com/automation/mcp"
+
+Package mcp exposes Kaiju's automation API over stdio and local Streamable HTTP.
+The protocol has no dependencies on a renderer, project, or editor.
+
+FUNCTIONS
+
+func BeginCommit(ctx context.Context) error
+    BeginCommit claims the write for the current request. Call this at the last
+    reversible step, after validation and before saving or committing.
+
+func CaptureFieldTypes(fields []string) map[string]string
+    CaptureFieldTypes projects the MCP tool schema onto one target's supported
+    fields.
+
+func HTTPHandler(token string, h Handler) http.Handler
+    HTTPHandler serves just POST /mcp. Bind its listener to 127.0.0.1. Replies
+    are request-scoped JSON. There is no independent SSE stream.
+
+func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, h Handler) error
+    ServeStdio preserves script ordering and reads cancellation notifications
+    even while a long-running script is executing. EOF drains accepted calls.
+    The caller owns the streams and should close r to release a blocked Read.
+
+
+TYPES
+
+type Handler func(context.Context, string, json.RawMessage) (Result, error)
+    Handler receives a validated tool name and a JSON object. Implementations
+    own session permissions and synchronization of concurrent HTTP requests.
+
+func Client(endpoint, token string) Handler
+    Client returns a tool handler for a Kaiju localhost /mcp endpoint.
+    Both sides use the 2026-07-28 request metadata and JSON replies. No separate
+    session handshake or connection-specific permission state is needed.
+
+type Result struct {
+	Data any
+	PNG  []byte
+}
+

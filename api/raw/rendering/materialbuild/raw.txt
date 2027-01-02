@@ -1,0 +1,48 @@
+package materialbuild // import "kaijuengine.com/rendering/materialbuild"
+
+Package materialbuild cooks material documents into runtime assets. It is used
+by asset tools and live development, never by the game asset loader.
+
+FUNCTIONS
+
+func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.MaterialData, error)
+    Build returns a self-contained, JSON-serializable MaterialData with no
+    external source or SPIR-V references. Stock passes, pipelines and texture
+    assets are resolved by the target game's asset database.
+
+func BuildCameraEffect(ctx context.Context, doc materials.Document) (*lighting.CameraProgram, error)
+    BuildCameraEffect only compiles generated source from a checked graph.
+
+func VirtualBindings(slots []rendering.MaterialTextureData, layout materials.RendererLayout, products map[string]materials.VirtualTexture) ([]rendering.VirtualTextureBinding, error)
+    VirtualBindings resolves the public sampler list in graph order, after
+    texture overrides. Append private bindings so Stage indices stay stable.
+
+
+TYPES
+
+type Options struct {
+	Topology       string
+	ID, IncludeDir string
+	// Optional for batches sharing a known set of renderer headers.
+	StageCache                *StageCache
+	IncludeDigest             [32]byte
+	Blend                     string // opaque (default), masked, transparent, additive
+	Skinned, PBR, CastShadows bool
+	TwoSided                  bool
+	ReceiverPlane             bool                        // match pbr_opaque per-tap shadow correction and unblended output
+	Picking                   bool                        // include a coverage-aware editor selection pass
+	Diagnostic                *materials.DiagnosticOutput // private Studio replay only
+	AlphaCutoff               matrix.Float
+	Textures                  map[string]string                   // texture parameter ID -> asset
+	Filters                   map[string]string                   // sampler ID -> Linear or Nearest
+	VirtualTextures           map[string]materials.VirtualTexture // texture asset ID -> streaming product
+}
+    Options selects one requested permutation. ID is a stable project asset
+    identifier, independent of the display name or document contents.
+
+type StageCache struct {
+	// Has unexported fields.
+}
+    StageCache shares compiler output across materials, never their editable
+    properties, names or reflection. Limit the cache even in long sessions.
+

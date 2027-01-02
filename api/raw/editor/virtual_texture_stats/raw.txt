@@ -1,0 +1,19 @@
+package virtual_texture_stats // import "kaijuengine.com/editor/virtual_texture_stats"
+
+Package virtual_texture_stats provides the same host snapshot to Lighting and
+the attached automation session. Read it on the host's main thread.
+
+TYPES
+
+type Snapshot struct {
+	Available       bool                                       `json:"available"`
+	Feedback        bool                                       `json:"feedback"`
+	Bytes           int64                                      `json:"bytes"`
+	PreferredFormat string                                     `json:"preferredFormat"`
+	AtlasBytes      map[string]int64                           `json:"atlasBytes"`
+	Streaming       map[string]rendering.StreamingTextureStats `json:"streaming"`
+	Runtime         map[string]terrainvt.Stats                 `json:"runtime"`
+}
+
+func Read(host *engine.Host) Snapshot
+

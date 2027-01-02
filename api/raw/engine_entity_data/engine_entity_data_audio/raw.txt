@@ -1,0 +1,84 @@
+package engine_entity_data_audio // import "kaijuengine.com/engine_entity_data/engine_entity_data_audio"
+
+
+FUNCTIONS
+
+func GameInspection(h *engine.Host) ([]SourceStatus, []AudioEvent, uint64)
+    GameInspection copies current Stage audio and chronological history. Only
+    ai_driver builds collect events. Call from the host thread between ticks.
+
+func MusicBindingKey() string
+func SoundBindingKey() string
+func Trigger(e *engine.Entity, name string) bool
+    Trigger requests playback on matching sources. Calls from gameplay updaters
+    are coalesced and applied on the host thread after the simulation tick.
+
+
+TYPES
+
+type AudioEvent struct {
+	Sequence uint64 `json:"sequence"`
+	Tick     uint64 `json:"tick"`
+	Event    string `json:"event"`
+	SourceStatus
+}
+
+type MusicPlayer = Player
+
+type PlayMusicEntityData struct {
+	MusicId content_id.Music `tip:"Choose the music track this entity plays automatically or on its named trigger."`
+	Loop    bool             `tip:"Restart the music track each time it reaches the end."`
+	Volume  float32          `clamp:"1,0,1" tip:"Gain relative to the category volume"`
+	Trigger string           `tip:"Leave blank for autoplay or enter a game event name"`
+}
+
+func (c PlayMusicEntityData) Init(e *engine.Entity, host *engine.Host)
+
+type PlaySoundEntityData struct {
+	SoundId      content_id.Sound `tip:"Choose the sound clip this entity plays automatically or on its named trigger."`
+	DelaySeconds float32          `tip:"Wait this many seconds after a play request before starting the sound."`
+	Loop         bool             `tip:"Repeat the sound when the clip ends until playback stops."`
+	Volume       float32          `clamp:"1,0,1" tip:"Gain relative to the category volume"`
+	Trigger      string           `tip:"Leave blank for autoplay or enter a game event name"`
+	Radius       float32          `tip:"Fade to silence at this distance from the camera, zero for global"`
+}
+
+func (c PlaySoundEntityData) Init(e *engine.Entity, host *engine.Host)
+
+type Player struct {
+	Clip   *audio.AudioClip
+	Handle audio.VoiceHandle
+
+	// Has unexported fields.
+}
+    Player is one Stage audio source with one independently controlled voice.
+    Re-triggering a source restarts it. Separate sources may share the clip.
+
+func (p *Player) Stop()
+    Stop cancels both scheduled and currently playing audio on the host thread.
+
+type SourceStatus struct {
+	Instance     uint64            `json:"instance"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Kind         string            `json:"kind"`
+	Clip         string            `json:"clip"`
+	Trigger      string            `json:"trigger"`
+	Loop         bool              `json:"loop"`
+	EntityActive bool              `json:"entityActive"`
+	Decoded      bool              `json:"decoded"`
+	Seconds      float64           `json:"seconds"`
+	Delay        float32           `json:"delay"`
+	Remaining    float32           `json:"remaining"`
+	Radius       float32           `json:"radius"`
+	Volume       float32           `json:"volume"`
+	Gain         float32           `json:"gain"`
+	Playing      bool              `json:"playing"`
+	Pending      bool              `json:"pending"`
+	Voice        audio.VoiceHandle `json:"voice"`
+	StreamTime   float64           `json:"streamTime"`
+	Error        string            `json:"error,omitempty"`
+}
+    SourceStatus describes a single Stage binding, including a clip that failed
+    to load. Gain is before spatial attenuation, not a measurement of loudness.
+

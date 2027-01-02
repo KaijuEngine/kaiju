@@ -1,0 +1,85 @@
+{
+  "$schema": "../../../src/vfx/effect.schema.json",
+  "version": 1,
+  "name": "Helix Conduit",
+  "seed": 77519,
+  "markers": {"connect": 0.35, "strike": 0.5},
+  "layers": [
+    {
+      "name": "Conduit", "recipe": "builtin/beam", "offset": [-1.65, 0.82, 0],
+      "emission": {"at": "connect"},
+      "appearance": {
+        "target": [3.3, 0.7, 0], "emission": 6,
+        "color": ["#45e2ff", "#92fff9", "#608bff"],
+        "size": [0.04, 0.17, 0.14, 0.16, 0.13, 0.15, 0.12, 0.02]
+      }
+    },
+    {
+      "name": "Sheath", "recipe": "builtin/beam", "offset": [-1.65, 0.82, 0],
+      "emission": {"at": "connect"},
+      "appearance": {
+        "target": [3.3, 0.7, 0], "size": [0.18, 0.72, 0.44, 0.65, 0.15],
+        "color": ["#1148ff", "#0418ba"], "opacity": [0.1, 0.45, 0.4, 0.35, 0], "emission": 1
+      }
+    },
+    {
+      "name": "Ion helix", "recipe": "builtin/beam", "offset": [-1.65, 0.82, 0],
+      "emission": {"at": "connect"},
+      "appearance": {
+        "target": [3.3, 0.7, 0], "coil": 0.24, "turns": 3, "segments": 96,
+        "size": [0.02, 0.064, 0.048, 0.064, 0.01], "color": ["#0afaff", "#14acff"], "emission": 2.2
+      }
+    },
+    {
+      "name": "Counter helix", "recipe": "builtin/beam", "offset": [-1.65, 0.82, 0],
+      "emission": {"at": "connect"},
+      "appearance": {
+        "target": [3.3, 0.7, 0], "coil": 0.31, "turns": -2, "segments": 72,
+        "size": [0.016, 0.05, 0.035, 0.055, 0.01], "color": ["#ff51ad", "#8939ff"], "emission": 2
+      }
+    },
+    {
+      "name": "Ignition", "recipe": "builtin/ribbon", "offset": [-1.65, 0.04, 0],
+      "radius": 0.29, "capacity": 16, "rate": 0, "velocity": [0, 0.69, 0],
+      "emission": {"bursts": [{"count": 5}, {"time": 0.26, "count": 4}, {"time": 0.6, "count": 4}]},
+      "motion": [{"type": "vortex", "axis": [0,1,0], "strength": 6}],
+      "appearance": {"segments": 28, "size": [0.012, 0.068, 0.042, 0.01], "color": ["#1371ff", "#69fbff"]}
+    },
+    {
+      "name": "Plasma", "capacity": 64, "rate": 90, "lifetime": [0.27,0.61],
+      "offset": [-1.65, 0.82, 0], "radius": 0.1, "spread": [0.5, 0.44, 0.43],
+      "emission": {"duration": 2},
+      "appearance": {"shape": "flame", "blend": "additive", "size": [0.12, 0.38, 0.18, 0.005], "aspect": 1.7,
+        "opacity": [0.05, 0.24, 0.09, 0], "color": ["#7afaff", "#034aff", "#2c00c4"]}
+    },
+    {
+      "name": "Lens", "recipe": "builtin/distortion", "offset": [-1.65, 0.6, 0],
+      "emission": {"duration": 1.9}, "appearance": {"emission": 7}
+    },
+    {
+      "name": "Contact", "recipe": "builtin/decal", "offset": [-1.65, 0, 0],
+      "appearance": {"size": [0.25,1.55,1.45,1.6], "emission": 1.4}
+    },
+    {
+      "name": "Source light", "recipe": "builtin/light", "offset": [-1.65, 0.7, 0.2], "lifetime": [2.4,2.4],
+      "appearance": {"color": ["#1696ff", "#22ccff", "#4a13ff"], "emission": 3.5, "size": [1,2.3,1.75,2.2,0.9]}
+    },
+    {
+      "name": "Impact", "capacity": 1, "lifetime": [2,2], "attach": "end:Conduit", "space": "local",
+      "emission": {"at": "connect", "bursts": [{"count":1}]},
+      "appearance": {"shape": "glow", "blend": "additive", "size": [0.07, 1.5, 0.8, 1.1, 0],
+        "color": ["#ffffff", "#fc7340", "#e43aff"], "emission": 2.4, "opacity": [0.3, 1, 0.55, 0.7, 0]}
+    },
+    {
+      "name": "Crystal fragments", "recipe": "builtin/mesh", "attach": "end:Conduit",
+      "emission": {"at": "strike"}, "velocity": [0,0.55,0], "spread": [1.48,1.8,1.4], "acceleration": [0,-2.1,0],
+      "appearance": {"size": [0.012,0.135,0.09,0.015], "color": ["#fffcdc", "#ff8749", "#cc2274"], "emission": 3.5}
+    },
+    {
+      "name": "Cinders", "recipe": "builtin/sparks", "attach": "end:Conduit", "radius": 0.09,
+      "emission": {"at": "strike", "loop": false, "duration": 1.45, "bursts": [{"count": 42}]},
+      "capacity": 128, "rate": 56, "lifetime": [0.32,0.88], "velocity": [0.16,0.24,0], "spread": [1.8,1.9,1.6],
+      "appearance": {"size": [0.016,0.022,0.01,0.001], "aspect": 4.6, "emission": 4}
+    }
+  ]
+}

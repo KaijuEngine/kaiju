@@ -1,0 +1,178 @@
+package gibake // import "kaijuengine.com/editor/gibake"
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Package gibake traces a view-independent snapshot of a Stage. Output adapters
+choose receivers and integrate the resulting directional samples.
+
+FUNCTIONS
+
+func Changes(b *lighting.GIBake, s *Scene, settings lighting.BakedGI) string
+func Fingerprint(ctx context.Context, s *Scene, settings lighting.BakedGI) (string, error)
+    Fingerprint describes inputs to transport and placement, not the camera,
+    debug visualization, live light state or geometry that only receives GI.
+
+func Run(ctx context.Context, s *Scene, settings lighting.BakedGI, preview bool, progress func(int, int)) (*lighting.GIBake, error)
+    Run uses one immutable input and one layout even if automatic device
+    selection has to restart a failed batch on another backend.
+
+func SourceDigests(s *Scene, settings lighting.BakedGI) map[string]string
+    SourceDigests are small, diagnostic-only summaries of validated inputs.
+    The full fingerprint below also covers the underlying mesh buffers.
+
+
+TYPES
+
+type Classification struct{ ID, Name, Mode, Reason string }
+
+type CoverageIssue struct {
+	ID      string      `json:"id"`
+	Entity  string      `json:"entity,omitempty"`
+	Message string      `json:"message"`
+	Center  matrix.Vec3 `json:"center"`
+	Extent  matrix.Vec3 `json:"extent"`
+}
+    CoverageIssue is transient. Resolve IDs against the current layout so camera
+    navigation never uses coordinates from a stale bake.
+
+type Hit = tinybvh.Hit
+
+type Incident struct {
+	Direction, Energy matrix.Vec3
+	Source            Source
+}
+    Incident is an incoming radiance sample times its solid-angle weight
+    divided by pi. A white Lambertian surface receives Energy * max(N.L, 0).
+    The analytic direct, sky bounce and surface terms stay distinguishable until
+    the consumer accumulates them.
+
+type Inputs struct {
+	UV               matrix.Vec2
+	Position, Normal matrix.Vec3
+	Color            matrix.Color
+}
+
+type Instance struct {
+	ID, Mesh string
+	Vertices []virtual_geometry.Vertex
+	Indices  []uint32
+	Model    matrix.Mat4
+	Material Material
+}
+
+type Light struct {
+	ID, Type, Mode                                                     string
+	Position, Direction, Color                                         matrix.Vec3
+	Intensity, Range, Constant, Linear, Quadratic, Cutoff, OuterCutoff matrix.Float
+	CastsShadows                                                       bool
+}
+
+type Material struct {
+	Surface
+	Cutoff      matrix.Float
+	Fingerprint string
+	Sample      func(Inputs) Surface `json:"-"`
+}
+
+type Plan struct {
+	Classifications                        []Classification
+	Regions                                []RegionInfo
+	Issues                                 []CoverageIssue
+	Grids                                  []lighting.ProbeGrid
+	Positions                              []matrix.Vec3
+	Warnings                               []string
+	RegionCount, MemoryBytes, ArchiveBytes int
+	Spacing                                matrix.Float
+	// Has unexported fields.
+}
+    Plan owns the sampling locations independently of any tracer. Grids are
+    ordered by priority, then X-fastest within each rectangular region. Omitted
+    samples are never traced and keep zero validity in the field.
+
+func Layout(ctx context.Context, scene *Scene, settings lighting.BakedGI) (*Plan, error)
+    Layout plans all resident bytes before tracing. Honor manual coverage and
+    reduce optional refinement first, then coarsen the requested spacings until
+    the complete required layout fits. Keep density ratios intact.
+
+func (p *Plan) Encode(results []Result) ([]byte, error)
+
+func (p *Plan) FocusIssue(id string) (*CoverageIssue, error)
+    FocusIssue resolves a transient warning against the live layout.
+
+type Ray = tinybvh.Ray
+
+type RegionInfo struct {
+	Offset  int          `json:"offset"`
+	Count   int          `json:"count"`
+	Spacing matrix.Float `json:"spacing"`
+	Origin  matrix.Vec3  `json:"origin"`
+	Size    [3]int       `json:"size"`
+}
+    Offset and Count index the unexcluded positions, not packed field slots.
+
+type Result struct {
+	Coefficients [4]matrix.Vec3
+	Visibility   [6]matrix.Float
+	Inside       bool
+}
+    Result stores diffuse irradiance divided by pi, in constant, X, Y,
+    Z order. Evaluate at a normal by linear combination, then clamp to zero.
+    Visibility distances are +X, -X, +Y, -Y, +Z, -Z in world units. A clear ray
+    has distance matrix.FloatMax.
+
+func Solve(ctx context.Context, scene *Scene, tracer Tracer, positions []matrix.Vec3, settings lighting.BakedGI, progress func(done, total int)) ([]Result, error)
+    Solve projects the same stream of directional samples that a surface
+    receiver uses into probe coefficients. CPU workers own disjoint batches and
+    local scratch. GPU submissions share a single queue. Progress is serialized
+    and monotone, and failures never expose partially baked data.
+
+type Scene struct {
+	Instances       []Instance
+	Lights          []Light
+	Volumes         []Volume
+	Sky             matrix.Vec3
+	Warnings        []string
+	Classifications []Classification
+}
+
+type Source uint8
+
+const (
+	Direct Source = iota
+	SurfaceLight
+	SkyBounce
+)
+type Surface struct {
+	Albedo, Emission, Normal matrix.Vec3
+	Metallic, Opacity        matrix.Float
+}
+
+func InspectSurface(obj Instance) (Surface, error)
+    InspectSurface evaluates the first triangle's centroid. Match ray hit
+    interpolation, instance overrides, normal transforms and texture lookups.
+
+type Tracer interface {
+	Trace(context.Context, []Ray, []Hit) error
+	Close()
+	Adapter() string
+	Backend() string
+}
+    Tracer returns the nearest geometric hit per ray, or NoPrimitive on a miss.
+    Instance indexes the immutable snapshot, Prim the local triangle. Shared
+    transport handles cutout retries so GPU and CPU paths use identical masks.
+
+func NewCPU(ctx context.Context, scene *Scene) (Tracer, error)
+    NewCPU needs no renderer, graphics driver or shader compiler. Solve can
+    trace independent receiver batches concurrently against this immutable tree.
+
+func NewGPU(ctx context.Context, scene *Scene, backend string) (Tracer, error)
+    NewGPU uploads a single immutable world-space scene. Both backends return
+    original instance and primitive IDs to the shared transport sampler.
+    No GPU work or driver initialization is needed when using the CPU backend.
+
+type Volume struct {
+	ID, Mode string
+	Min, Max matrix.Vec3
+	Spacing  matrix.Float
+}
+

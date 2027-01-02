@@ -1,0 +1,161 @@
+package animationdoc // import "kaijuengine.com/editor/authoring/animationdoc"
+
+Package animationdoc implements the Animation workspace edit protocol. Snapshots
+are immutable. The UI and automation borrow read-only views.
+
+TYPES
+
+type Clipboard struct {
+	Tracks []animation.Track `json:"tracks"`
+}
+    Clipboard stores independent channels with times relative to the earliest
+    copied key. Track indices, bindings to Stage entities and session state are
+    intentionally absent so the same data can be pasted into a different clip.
+
+func (b Clipboard) Count() int
+
+func (b Clipboard) Span() float64
+
+type CueOccurrence struct {
+	Index     int     `json:"index"`
+	Elapsed   float64 `json:"elapsed"`
+	Time      float64 `json:"time"`
+	Event     string  `json:"event"`
+	Component string  `json:"component"`
+	Target    string  `json:"target"`
+}
+    CueOccurrence keeps the original cue index and resolved clip time, even when
+    the same cue appears repeatedly at different elapsed times.
+
+type CueTrace struct {
+	From, To float64
+	Mode     string
+	Start    bool
+	Events   []CueOccurrence
+}
+
+type Document struct {
+	Variants Variants
+
+	// Has unexported fields.
+}
+
+func New(data []byte) (*Document, error)
+
+func NewDraft(c animation.Clip) (*Document, error)
+
+func (d *Document) Accept(candidate *Document, tracks []int) error
+    Accept replaces the clip or just the requested candidate channels. Use
+    channel identity so a reordered variation cannot overwrite another track.
+
+func (d *Document) AdjacentKey(at float64, track int, forward bool) (float64, bool)
+    AdjacentKey finds the first strictly earlier or later key, across all
+    channels for track -1. A coincident pose counts as a single stop.
+
+func (d *Document) Apply(ops ...Op) error
+
+func (d *Document) CanRedo() bool
+
+func (d *Document) CanUndo() bool
+
+func (d *Document) Clip() animation.Clip
+
+func (d *Document) Clone() *Document
+
+func (d *Document) CollectKeys(selection Op, cut bool) (Clipboard, error)
+
+func (d *Document) CopyKeys(tracks []int, from, to float64) (Clipboard, error)
+    CopyKeys selects keys only, even across all channels (nil tracks).
+
+func (d *Document) CutKeys(tracks []int, from, to float64) (Clipboard, error)
+
+func (d *Document) Data() []byte
+
+func (d *Document) Dirty() bool
+
+func (d *Document) Enabled(i int) bool
+
+func (d *Document) MarkSaved()
+
+func (d *Document) MissingTargets(links map[string]string) (tracks, all []string)
+    MissingTargets lists unresolved named slots in deterministic order.
+    The player is implicit. Muted channels do not affect the preview, and cues
+    only run in Play, so report their slots separately from blockers.
+
+func (d *Document) PasteKeys(b Clipboard, at float64) ([]int, error)
+    PasteKeys merges sorted channels in a single history step. Returns the
+    destination track indices for selection in the timeline.
+
+func (d *Document) Plan() *animation.Plan
+
+func (d *Document) Preview(ops ...Op) (*animation.Plan, error)
+    Preview validates exactly the same edits as Apply without encoding a
+    snapshot or changing document state while the pointer moves.
+
+func (d *Document) Redo() bool
+
+func (d *Document) Revision() string
+
+func (d *Document) State(i int) State
+
+func (d *Document) Trace(from, to *float64, mode string, start bool) (CueTrace, error)
+    Trace predicts the same schedule as playback, without binding entities,
+    invoking game code or moving the editor playhead. A nil endpoint selects the
+    start or end of the clip. Decreasing elapsed time traces in reverse.
+
+func (d *Document) Undo() bool
+
+type KeyTimes map[int][]float64
+    KeyTimes restricts an interval to sorted offsets on each track. Pasting
+    around existing keys must not select those intervening keys for deletion.
+
+func (times KeyTimes) Contains(track int, offset float64) bool
+
+type Op struct {
+	Op        string           `json:"op"`
+	Track     int              `json:"track"`
+	Channel   animation.Track  `json:"channel"`
+	Key       animation.Key    `json:"key"`
+	Marker    animation.Marker `json:"marker"`
+	Cue       animation.Cue    `json:"cue"`
+	Index     int              `json:"index"`
+	State     State            `json:"state"`
+	From      float64          `json:"from"`
+	To        float64          `json:"to"`
+	Offset    float64          `json:"offset"`
+	Factor    float64          `json:"factor"`
+	Tracks    []int            `json:"tracks"`
+	KeyTimes  KeyTimes         `json:"-"` // transient selection after paste
+	Name      string           `json:"name"`
+	Duration  float64          `json:"duration"`
+	FPS       float64          `json:"fps"`
+	Recipe    string           `json:"recipe"`
+	Amount    float64          `json:"amount"`
+	Kind      string           `json:"kind"`
+	Protected bool             `json:"protected"`
+	Check     animation.Check  `json:"check"`
+}
+
+type State struct {
+	Locked bool `json:"locked"`
+	Muted  bool `json:"muted"`
+	Solo   bool `json:"solo"`
+}
+    State belongs to the editing session. It never changes shipped playback.
+
+type Variants struct {
+	// Has unexported fields.
+}
+    Variants holds named immutable snapshots. Copies share their data until the
+    next gallery edit. Neither the gallery nor its history ships in .kanim.
+
+func (v *Variants) Discard(name string) error
+
+func (v Variants) Generation() uint64
+
+func (v *Variants) Keep(name string, d *Document) error
+
+func (v Variants) Names() []string
+
+func (v Variants) Open(name string) (*Document, error)
+

@@ -1,0 +1,371 @@
+package detour_tile_cache // import "kaijuengine.com/recastnavigation/detour_tile_cache"
+
+Package detour_tile_cache implements dynamic obstacle management for navigation
+meshes. It allows adding and removing obstacles at runtime by rebuilding
+affected tiles.
+
+CONSTANTS
+
+const (
+	TileCacheMagic   = 'D'<<24 | 'T'<<16 | 'L'<<8 | 'R'
+	TileCacheVersion = 1
+
+	TileCacheNullArea     = 0
+	TileCacheWalkableArea = 63
+	TileCacheNullIdx      = 0xffff
+
+	MaxTouchedTiles = 8
+)
+    Constants
+
+const (
+	ObstacleEmpty      = 0
+	ObstacleProcessing = 1
+	ObstacleProcessed  = 2
+	ObstacleRemoving   = 3
+)
+    Obstacle state constants
+
+const (
+	ObstacleTypeCylinder    = 0
+	ObstacleTypeBox         = 1
+	ObstacleTypeOrientedBox = 2
+)
+    Obstacle type constants
+
+const (
+	RequestAdd    = 0
+	RequestRemove = 1
+)
+    ObstacleRequestAction constants
+
+const (
+	CompressedTileFreeData = 0x01
+)
+    CompressedTileFlags
+
+
+VARIABLES
+
+var CreateNavMeshData func(params *NavMeshCreateParams) ([]uint8, int)
+    CreateNavMeshData creates navigation mesh data from parameters. This is a
+    function variable so it can be replaced for testing.
+
+
+FUNCTIONS
+
+func Align4(x int) int
+    Align4 aligns an integer to 4 bytes.
+
+func BuildTileCacheLayer(comp TileCacheCompressor, header *TileCacheLayerHeader,
+	heights, areas, cons []uint8) ([]uint8, int, error)
+    BuildTileCacheLayer compresses a tile cache layer into a byte buffer.
+
+func BuildTileCacheRegions(alloc TileCacheAlloc, layer *TileCacheLayer, walkableClimb int) error
+    BuildTileCacheRegions partitions walkable area into monotone regions.
+
+func FreeTileCacheContourSet(alloc TileCacheAlloc, cset *TileCacheContourSet)
+    FreeTileCacheContourSet frees a contour set allocated by
+    AllocTileCacheContourSet.
+
+func FreeTileCacheLayer(alloc TileCacheAlloc, layer *TileCacheLayer)
+    FreeTileCacheLayer frees a tile cache layer.
+
+func FreeTileCachePolyMesh(alloc TileCacheAlloc, lmesh *TileCachePolyMesh)
+    FreeTileCachePolyMesh frees a poly mesh allocated by AllocTileCachePolyMesh.
+
+func Ilog2(v uint32) int
+    Ilog2 returns the integer log base 2 of v (v > 0).
+
+func MarkBoxArea(layer *TileCacheLayer, orig [3]float32, cs, ch float32,
+	bmin, bmax [3]float32, areaId uint8) error
+    MarkBoxArea marks an axis-aligned box area in the tile cache layer.
+
+func MarkBoxAreaOriented(layer *TileCacheLayer, orig [3]float32, cs, ch float32,
+	center, halfExtents [3]float32, rotAux [2]float32, areaId uint8) error
+    MarkBoxAreaOriented marks an oriented box area in the tile cache layer.
+
+func MarkCylinderArea(layer *TileCacheLayer, orig [3]float32, cs, ch float32,
+	pos [3]float32, radius, height float32, areaId uint8) error
+    MarkCylinderArea marks a cylindrical area in the tile cache layer.
+
+func NextPow2(v uint32) uint32
+    NextPow2 returns the next power of two >= v.
+
+func TileCacheHeaderSwapEndian(data []uint8, dataSize int) bool
+    TileCacheHeaderSwapEndian swaps the endianness of the compressed tile data's
+    header.
+
+func TileCacheLayerHeaderSize() int
+    TileCacheLayerHeaderSize returns the aligned size of TileCacheLayerHeader.
+
+
+TYPES
+
+type CompressedTile struct {
+	Salt           uint32
+	Header         *TileCacheLayerHeader
+	Compressed     []uint8
+	CompressedSize int
+	Data           []uint8
+	DataSize       int
+	Flags          uint32
+	Next           *CompressedTile
+}
+    CompressedTile represents a compressed tile in the tile cache.
+
+type CompressedTileRef = uint32
+    CompressedTileRef is a reference to a compressed tile.
+
+type NavMeshCreateParams = detour.NavMeshCreateParams
+    NavMeshCreateParams holds parameters for creating navigation mesh data.
+
+type ObstacleBox struct {
+	Bmin [3]float32
+	Bmax [3]float32
+}
+    ObstacleBox represents an axis-aligned box obstacle.
+
+type ObstacleCylinder struct {
+	Pos    [3]float32
+	Radius float32
+	Height float32
+}
+    ObstacleCylinder represents a cylindrical obstacle.
+
+type ObstacleOrientedBox struct {
+	Center      [3]float32
+	HalfExtents [3]float32
+	RotAux      [2]float32 // {cos(0.5*angle)*sin(-0.5*angle); cos(0.5*angle)*cos(0.5*angle) - 0.5}
+}
+    ObstacleOrientedBox represents an oriented box obstacle (rotatable around
+    Y).
+
+type ObstacleRef = uint32
+    ObstacleRef is a reference to an obstacle.
+
+type TileCache struct {
+	// Has unexported fields.
+}
+    TileCache manages dynamic obstacles on a navigation mesh by rebuilding
+    affected tiles when obstacles are added or removed.
+
+func NewTileCache() *TileCache
+    NewTileCache creates a new tile cache.
+
+func (tc *TileCache) AddBoxObstacle(bmin, bmax [3]float32) (ObstacleRef, error)
+    AddBoxObstacle adds an axis-aligned box obstacle.
+
+func (tc *TileCache) AddBoxObstacleRot(center, halfExtents [3]float32, yRadians float32) (ObstacleRef, error)
+    AddBoxObstacleRot adds an oriented box obstacle with Y rotation.
+
+func (tc *TileCache) AddObstacle(pos [3]float32, radius, height float32) (ObstacleRef, error)
+    AddObstacle adds a cylindrical obstacle.
+
+func (tc *TileCache) AddTile(data []uint8, dataSize int, flags uint8) (CompressedTileRef, error)
+    AddTile adds a tile to the cache.
+
+func (tc *TileCache) BuildNavMeshTile(ref CompressedTileRef, navmesh *detour.NavMesh) error
+    BuildNavMeshTile builds a navigation mesh tile from a compressed tile.
+
+func (tc *TileCache) BuildNavMeshTilesAt(tx, ty int32, navmesh *detour.NavMesh) error
+    BuildNavMeshTilesAt builds all tiles at the given coordinates.
+
+func (tc *TileCache) CalcTightTileBounds(header *TileCacheLayerHeader) ([3]float32, [3]float32)
+    CalcTightTileBounds calculates tight bounds for a tile.
+
+func (tc *TileCache) GetAlloc() TileCacheAlloc
+    GetAlloc returns the allocator.
+
+func (tc *TileCache) GetCompressor() TileCacheCompressor
+    GetCompressor returns the compressor.
+
+func (tc *TileCache) GetObstacle(i int) *TileCacheObstacle
+    GetObstacle returns the obstacle at the given index.
+
+func (tc *TileCache) GetObstacleBounds(ob *TileCacheObstacle) ([3]float32, [3]float32)
+    GetObstacleBounds calculates bounds for an obstacle.
+
+func (tc *TileCache) GetObstacleByRef(ref ObstacleRef) *TileCacheObstacle
+    GetObstacleByRef returns the obstacle for the given reference.
+
+func (tc *TileCache) GetObstacleCount() int
+    GetObstacleCount returns the maximum number of obstacles.
+
+func (tc *TileCache) GetObstacleRef(ob *TileCacheObstacle) ObstacleRef
+    GetObstacleRef returns the reference for the given obstacle.
+
+func (tc *TileCache) GetParams() *TileCacheParams
+    GetParams returns the tile cache params.
+
+func (tc *TileCache) GetTile(i int) *CompressedTile
+    GetTile returns the tile at the given index.
+
+func (tc *TileCache) GetTileAt(tx, ty, tlayer int32) *CompressedTile
+    GetTileAt returns the tile at the given coordinates and layer.
+
+func (tc *TileCache) GetTileByRef(ref CompressedTileRef) *CompressedTile
+    GetTileByRef returns the tile for the given reference.
+
+func (tc *TileCache) GetTileCount() int
+    GetTileCount returns the maximum number of tiles.
+
+func (tc *TileCache) GetTileRef(tile *CompressedTile) CompressedTileRef
+    GetTileRef returns a reference for the given tile.
+
+func (tc *TileCache) GetTilesAt(tx, ty int32, tiles []CompressedTileRef, maxTiles int) int
+    GetTilesAt returns tiles at the given tile coordinates.
+
+func (tc *TileCache) Init(params *TileCacheParams, talloc TileCacheAlloc,
+	tcomp TileCacheCompressor, tmproc TileCacheMeshProcess) error
+    Init initializes the tile cache.
+
+func (tc *TileCache) QueryTiles(bmin, bmax [3]float32, results []CompressedTileRef, maxResults int) (int, error)
+    QueryTiles queries tiles overlapping the given bounding box.
+
+func (tc *TileCache) RemoveObstacle(ref ObstacleRef) error
+    RemoveObstacle removes an obstacle by reference.
+
+func (tc *TileCache) RemoveTile(ref CompressedTileRef) ([]uint8, int, error)
+    RemoveTile removes a tile from the cache.
+
+func (tc *TileCache) Update(dt float32, navmesh *detour.NavMesh) (bool, error)
+    Update processes pending obstacle requests and rebuilds affected tiles.
+
+type TileCacheAlloc interface {
+	Reset()
+	Alloc(size int) []uint8
+	Free(ptr []uint8)
+}
+    TileCacheAlloc is the interface for memory allocation used by the tile
+    cache.
+
+type TileCacheCompressor interface {
+	MaxCompressedSize(bufferSize int) int
+	Compress(buffer []uint8, compressed []uint8) (int, error)
+	Decompress(compressed []uint8, buffer []uint8) (int, error)
+}
+    TileCacheCompressor is the interface for data compression used by the tile
+    cache.
+
+type TileCacheContour struct {
+	NVerts int
+	Verts  []uint8
+	Reg    uint8
+	Area   uint8
+}
+    TileCacheContour represents a contour in the tile cache.
+
+type TileCacheContourSet struct {
+	NConts int
+	Conts  []TileCacheContour
+}
+    TileCacheContourSet represents a set of contours.
+
+func AllocTileCacheContourSet(alloc TileCacheAlloc) *TileCacheContourSet
+    AllocTileCacheContourSet allocates an empty contour set.
+
+func BuildTileCacheContours(alloc TileCacheAlloc, layer *TileCacheLayer,
+	walkableClimb int, maxError float32) (*TileCacheContourSet, error)
+    BuildTileCacheContours builds contours from a tile cache layer.
+
+type TileCacheLayer struct {
+	Header   *TileCacheLayerHeader
+	RegCount uint8
+	Heights  []uint8
+	Areas    []uint8
+	Cons     []uint8
+	Regs     []uint8
+}
+    TileCacheLayer represents a layer of compressed tile data.
+
+func DecompressTileCacheLayer(alloc TileCacheAlloc, comp TileCacheCompressor,
+	compressed []uint8, compressedSize int) (*TileCacheLayer, error)
+    DecompressTileCacheLayer decompresses a tile cache layer.
+
+type TileCacheLayerHeader struct {
+	Magic          int32
+	Version        int32
+	Tx, Ty, Tlayer int32
+	Bmin           [3]float32
+	Bmax           [3]float32
+	Hmin           uint16
+	Hmax           uint16
+	Width          uint8
+	Height         uint8
+	Minx           uint8
+	Maxx           uint8
+	Miny           uint8
+	Maxy           uint8
+}
+    TileCacheLayerHeader contains metadata for a tile cache layer.
+
+type TileCacheMeshProcess interface {
+	Process(params *NavMeshCreateParams, polyAreas []uint8, polyFlags []uint16)
+}
+    TileCacheMeshProcess is the interface for processing mesh data during tile
+    building.
+
+type TileCacheObstacle struct {
+	Touched  [MaxTouchedTiles]CompressedTileRef
+	Pending  [MaxTouchedTiles]CompressedTileRef
+	Salt     uint16
+	Type     uint8
+	State    uint8
+	NTouched uint8
+	NPending uint8
+	Next     *TileCacheObstacle
+	// Has unexported fields.
+}
+    TileCacheObstacle represents an obstacle in the tile cache.
+
+func (o *TileCacheObstacle) GetBox() *ObstacleBox
+    GetBox returns the box data. The obstacle must be of type ObstacleBox.
+
+func (o *TileCacheObstacle) GetCylinder() *ObstacleCylinder
+    GetCylinder returns the cylinder data. The obstacle must be of type
+    ObstacleCylinder.
+
+func (o *TileCacheObstacle) GetOrientedBox() *ObstacleOrientedBox
+    GetOrientedBox returns the oriented box data. The obstacle must be of type
+    ObstacleOrientedBox.
+
+func (o *TileCacheObstacle) SetBox(bmin, bmax [3]float32)
+    SetBox sets the box data and type.
+
+func (o *TileCacheObstacle) SetCylinder(pos [3]float32, radius, height float32)
+    SetCylinder sets the cylinder data and type.
+
+func (o *TileCacheObstacle) SetOrientedBox(center, halfExtents [3]float32, rotAux [2]float32)
+    SetOrientedBox sets the oriented box data and type.
+
+type TileCacheParams struct {
+	Orig                   [3]float32
+	Cs, Ch                 float32
+	Width, Height          int32
+	WalkableHeight         float32
+	WalkableRadius         float32
+	WalkableClimb          float32
+	MaxSimplificationError float32
+	MaxTiles               int32
+	MaxObstacles           int32
+}
+    TileCacheParams holds configuration parameters for the tile cache.
+
+type TileCachePolyMesh struct {
+	Nvp    int
+	NVerts int
+	NPolys int
+	Verts  []uint16
+	Polys  []uint16
+	Flags  []uint16
+	Areas  []uint8
+}
+    TileCachePolyMesh represents a polygon mesh in the tile cache.
+
+func AllocTileCachePolyMesh(alloc TileCacheAlloc) *TileCachePolyMesh
+    AllocTileCachePolyMesh allocates an empty poly mesh.
+
+func BuildTileCachePolyMesh(alloc TileCacheAlloc, lcset *TileCacheContourSet) (*TileCachePolyMesh, error)
+    BuildTileCachePolyMesh builds a polygon mesh from a contour set.
+

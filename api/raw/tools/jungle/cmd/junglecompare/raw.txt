@@ -1,0 +1,2 @@
+Command junglecompare compares balanced sets of jungle-scene timing reports.
+Group by the recorded occlusion mode, independent of file or launch order.

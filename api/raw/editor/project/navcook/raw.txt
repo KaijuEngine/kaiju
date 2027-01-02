@@ -1,0 +1,49 @@
+package navcook // import "kaijuengine.com/editor/project/navcook"
+
+Package navcook snapshots the authored Stage without constructing a running
+world or depending on the renderer. The same snapshot drives preview and cook.
+
+FUNCTIONS
+
+func RegisterProvider(name string, p Provider) error
+    RegisterProvider installs a named source during editor or cooker startup.
+
+
+TYPES
+
+type Input struct {
+	Agents         []agents.Agent
+	Source         nav.Source
+	Profiles       []nav.Profile
+	SectorSize     int
+	DefaultProfile string
+	Silhouettes    map[string]agents.Silhouette
+	Owners         map[string]agents.Pose
+	Water          engine.NavigationWaterField
+	// Has unexported fields.
+}
+
+func Bake(ctx context.Context, s stages.Stage, read func(string) ([]byte, error), previous *nav.Mesh) (*Input, *nav.Mesh, error)
+    Bake is shared by authoring, validation and packaging. A Stage without
+    navigation components has no navigation product.
+
+func Extract(s stages.Stage, read func(string) ([]byte, error)) (*Input, error)
+    Extract reads the resolved hierarchy, including every instantiated template.
+    No stage pointers or shared mesh buffers escape into Input.
+
+func (in *Input) Preview(m *nav.Mesh) (*nav.WorldMesh, error)
+
+func (in *Input) PreviewRoutes(m *nav.Mesh) (map[string][]nav.BakedPath, error)
+    PreviewRoutes validates the same rest mesh as a save and returns the
+    projected routes per traversal profile for Stage visualization.
+
+func (in *Input) ValidateMesh(m *nav.Mesh) error
+    ValidateMesh checks routes on the rest mesh. A closed door must never make
+    an otherwise reachable authored route invalid.
+
+type Provider func(entity stages.EntityDescription, world matrix.Mat4) (nav.Geometry, error)
+    Provider supplies world-space geometry for procedural or terrain entities.
+    Providers run synchronously while collecting the Stage, never on bake
+    workers. They must treat the description as read-only. Walkable providers
+    retain authored area values (including solid walls and water).
+

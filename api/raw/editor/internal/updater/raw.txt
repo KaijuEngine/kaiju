@@ -1,0 +1,114 @@
+package updater // import "kaijuengine.com/editor/internal/updater"
+
+Package updater handles portable editor releases. It must also build in the
+recovery process, without importing the engine or native editor plugins.
+
+CONSTANTS
+
+const (
+	Protocol   = 1
+	Repository = "https://github.com/KaijuEngine/kaiju/releases"
+	Payload    = "editor/internal/updater/helper.bin"
+)
+const TrialArg = "kaiju-update-trial"
+
+VARIABLES
+
+var ErrNoTarget = errors.New("no newer nightly was published for this operating system and CPU")
+var Tag, Revision, PublicKeys, LocalSources string
+    Set by nightly packaging and carried through native plugin recompiles.
+    The project compatibility version is intentionally independent.
+
+
+FUNCTIONS
+
+func Digest(path string) (string, error)
+func Enabled() bool
+func ExeSuffix() string
+func RunHelper(apply bool) error
+    RunHelper is only called from the standalone updater. Derive the target from
+    the helper location, never from downloaded data or CLI path arguments.
+
+func Trial() bool
+
+TYPES
+
+type Asset struct {
+	Name, OS, Arch, SHA256 string
+	Size                   int64
+}
+
+type Build struct{ Tag, Digest string }
+
+type Feed struct {
+	// Has unexported fields.
+}
+
+func GitHub() Feed
+
+func (f Feed) Check(ctx context.Context, installed string) (*Release, error)
+    GitHub's latest endpoint omits prereleases. Old unsigned releases are
+    ignored, but a published manifest must verify even if our target is absent.
+
+func (f Feed) Download(ctx context.Context, r Release, path string) error
+
+type Install struct{ Exe, Dir string }
+
+func Current() (Install, error)
+
+func Locate(exe string) (Install, error)
+
+func (i Install) Candidate(id string) string
+
+func (i Install) CheckSessions(lease **os.File) error
+    Check for other running copies before prompting the user to close. The
+    helper repeats the exclusive check after process teardown.
+
+func (i Install) Failure() string
+
+func (i Install) Helper() string
+
+func (i Install) Prepare(rollback bool) (Request, error)
+
+func (i Install) Previous() (Build, error)
+
+func (i Install) Recover() error
+    Recover is idempotent across a crash on either side of the replacement.
+    Refuse to overwrite a different executable that appeared in the meantime.
+
+func (i Install) Session() (*os.File, error)
+    Hold the shared lease until process exit, including editor teardown.
+
+func (i Install) Start(r Request) error
+    Start performs a two-way handshake before the old editor closes. The helper
+    waits for the editor's session lease to be released by the OS.
+
+func (i Install) WriteHelper(data []byte) error
+
+func (i Install) Writer() (*os.File, error)
+
+type Manifest struct {
+	Protocol      int
+	Tag, Revision string
+	Assets        []Asset
+}
+
+func Verify(data, sig []byte, tag, trusted string) (Manifest, error)
+
+type Release struct {
+	Tag   string
+	Asset Asset
+}
+
+type Request struct {
+	ID       string
+	Old, New Build
+	Rollback bool
+	Plugins  []string
+	Project  string `json:",omitempty"`
+}
+
+func ReadTrial() (Request, error)
+
+func (r Request) Ready(out io.Writer) bool
+

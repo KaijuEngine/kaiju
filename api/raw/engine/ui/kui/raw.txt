@@ -1,0 +1,141 @@
+package kui // import "kaijuengine.com/engine/ui/kui"
+
+Package kui compiles versioned Kaiju UI documents for the native markup engine.
+The authored tree is never reconstructed from the expanded runtime document.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+CONSTANTS
+
+const (
+	Version = 1
+	Blank   = `<kui version="1"><body key="root"></body></kui>`
+)
+
+FUNCTIONS
+
+func Bind[T any](doc *document.Document) (T, error)
+    Bind resolves the live controls of a loaded KUI screen once. T is a struct
+    of exported pointers to native UI controls. Field names match the bind
+    attributes with the first letter capitalized. A subset is permitted.
+    The document owns the controls, so discard the handles when it closes.
+
+func GameInspection(host *engine.Host) ([]GameScreen, []GameAction, uint64)
+    GameInspection must be called on the host thread between UI updates.
+    The cursor is monotonic per host even when screens are reopened.
+
+func InstanceData(source string, data map[string]any, resolve Resolver, path string) (map[string]any, error)
+    InstanceData returns the bound properties of one rendered use. Resolve
+    repeats, defaults and slots through the same expansion as the game.
+
+func Load(manager *ui.Manager, id string, data map[string]any, actions map[string]func(*document.Element)) (*document.Document, error)
+    Load reads a .kui asset using the game's normal asset database. All
+    action names and texture dependencies are checked before any controls are
+    allocated.
+
+func ParseEnumValues(raw string) ([]string, error)
+    ParseEnumValues reads comma-separated options, preserving spaces within a
+    label. Declarations without a comma retain the original whitespace syntax.
+
+func StaticAssets(source string, resolve func(id, ext string) (string, error)) ([]string, error)
+    StaticAssets returns texture IDs even in inactive branches and linked CSS.
+    Data-driven textures must be exported by the project providing those data.
+
+func Validate(source string, resolve func(id, ext string) (string, error)) error
+    Validate checks a document graph without data or controls. The resolver
+    receives each dependency's expected extension (.css or .kui) once.
+
+
+TYPES
+
+type Control struct {
+	Field string `json:"field"`
+	Key   string `json:"key"`
+	Type  string `json:"type"` // exported type name in engine/ui
+}
+    Control describes a stable, live control exposed to Go by a screen.
+
+type Document struct {
+	Nodes, Styles []*Element
+	Props         []Prop
+	Controls      []Control
+	Actions       []string
+	Dependencies  map[string]string
+
+	// Has unexported fields.
+}
+
+func Parse(source string) (*Document, error)
+    Parse reads the editable source, including every inactive branch, without
+    resolving dependencies, executing templates or requiring example data.
+
+func (d *Document) SampleData(texture func() string) map[string]any
+    SampleData builds editable examples for required properties of a parsed
+    document. Defaults stay in the document, so editing one takes effect on the
+    next compile. A texture must be a real asset ID supplied by the editor.
+    Compilation and runtime loading never generate missing inputs.
+
+type Element struct {
+	Key, Parent, Tag         string
+	Attrs                    map[string]string
+	Start, Inner, Close, End int
+
+	// Has unexported fields.
+}
+    Element spans are byte offsets in the original source. Start:Inner covers
+    the opening tag, Inner:Close the contents and Close:End the closing tag.
+
+type GameAction struct {
+	Sequence uint64 `json:"sequence"`
+	Instance uint64 `json:"instance"`
+	Asset    string `json:"asset"`
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+}
+    Instrumented builds only. Keep enough history to recognize actions that
+    close their own dialog, without retaining a document or any binding data.
+
+type GameScreen struct {
+	Instance uint64
+	Asset    string
+	Document weak.Pointer[document.Document]
+}
+
+type Node struct {
+	Key    string `json:"key"`
+	Path   string `json:"path"`
+	Tag    string `json:"tag"`
+	Source string `json:"source,omitempty"`
+	Start  int    `json:"start"`
+	End    int    `json:"end"`
+}
+    Node maps an expanded occurrence back to its authored node and byte range.
+    Source is the component content ID, or empty for the root document.
+
+type Prop struct {
+	Name    string   `json:"name"`
+	Type    string   `json:"type"`
+	Default *string  `json:"default,omitempty"`
+	Values  []string `json:"values,omitempty"`
+}
+
+type Resolver func(id string) (string, error)
+    Resolver reads a project component or stylesheet by content ID.
+
+type Result struct {
+	HTML         string   `json:"html"`
+	Nodes        []Node   `json:"nodes"`
+	Props        []Prop   `json:"props"`
+	Actions      []string `json:"actions"`
+	Dependencies []string `json:"dependencies"`
+	Assets       []string `json:"assets"`
+}
+
+func Compile(source string, data map[string]any, resolve Resolver) (*Result, error)
+    Compile validates every component dependency and produces static Kaiju
+    markup. Bindings only read JSON data. No project code runs here.
+
+func (r *Result) ValidateActions(actions map[string]func(*document.Element)) error
+    ValidateActions checks the entire component graph, including hidden
+    branches.
+

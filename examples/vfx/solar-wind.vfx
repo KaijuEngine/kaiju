@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "name": "Solar Wind",
+  "seed": 6712,
+  "layers": [
+    {
+      "name": "Magnetic equator", "capacity": 72000, "rate": 24000, "lifetime": [3, 3],
+      "radius": 1.22, "emission": {"shape": "ring"},
+      "spread": [0, 0.045, 0],
+      "motion": [
+        {"type": "vortex", "axis": [0.06, 1, 0.02], "strength": 1.8},
+        {"type": "turbulence", "strength": 0.47, "frequency": 1.5, "speed": 0.55, "seed": 45}
+      ],
+      "appearance": {
+        "shape": "spark", "blend": "additive", "size": [0.004, 0.008, 0.006, 0.003], "aspect": 4,
+        "color": ["#fff8cf", "#ff8d35", "#db284d", "#651597"],
+        "opacity": [0.025, 0.18, 0.23, 0], "emission": 1.4
+      }
+    },
+    {
+      "name": "Outer dust", "capacity": 36000, "rate": 12000, "lifetime": [3, 3],
+      "qualityPriority": "background",
+      "radius": 2.35, "spread": [0, 0.1, 0],
+      "motion": [
+        {"type": "vortex", "axis": [-0.13, 1, 0.08], "strength": 0.78},
+        {"type": "turbulence", "strength": 0.48, "frequency": 2.1, "speed": 0.4}
+      ],
+      "appearance": {
+        "shape": "spark", "blend": "additive", "size": [0.004, 0.012, 0.006], "aspect": 4,
+        "color": ["#ffa13c", "#ee5a41", "#6f26e3"], "opacity": [0, 0.42, 0], "emission": 2
+      }
+    },
+    {
+      "name": "Polar jets", "capacity": 24000, "rate": 12000, "lifetime": [2, 2],
+      "qualityPriority": "high",
+      "radius": 0.022, "spread": [0.08, 1.08, 0.08],
+      "appearance": {
+        "shape": "spark", "blend": "additive", "size": [0.006, 0.008, 0.004], "aspect": 4,
+        "color": ["#dcffff", "#49aaff", "#3b27dc"], "opacity": [0.07, 0.18, 0], "emission": 1.2
+      }
+    },
+    {
+      "name": "Solar halo", "capacity": 4, "rate": 2, "lifetime": [2, 2],
+      "appearance": {
+        "shape": "glow", "blend": "additive", "size": [3.8, 4.7],
+        "color": ["#5412b8", "#081678"], "opacity": [0, 0.19, 0]
+      }
+    },
+    {
+      "name": "Flare", "capacity": 4, "rate": 2, "lifetime": [2, 2],
+      "appearance": {
+        "shape": "glow", "blend": "additive", "size": [4.9, 5.3], "aspect": 0.019,
+        "color": ["#68bcff", "#3f46ef"], "opacity": [0, 0.44, 0]
+      }
+    },
+    {
+      "name": "Photosphere", "capacity": 1, "emission": {"bursts": [{"time": 0, "count": 1}]},
+      "lifetime": [24, 24],
+      "appearance": {
+        "shape": "orb", "blend": "additive", "size": [1.41],
+        "color": ["#178aff"], "opacity": [0.88], "emission": 1.55
+      }
+    }
+  ]
+}

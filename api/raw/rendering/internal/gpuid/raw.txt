@@ -1,0 +1,16 @@
+package gpuid // import "kaijuengine.com/rendering/internal/gpuid"
+
+Package gpuid shares the desktop adapter override across graphics backends.
+
+TYPES
+
+type ID struct {
+	Vendor, Device uint32
+}
+    ID identifies a model. Two adapters of the same model can share an ID.
+
+func Requested() (*ID, error)
+    Requested returns nil for normal backend selection.
+
+func (id ID) String() string
+

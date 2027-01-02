@@ -1,0 +1,299 @@
+package speech // import "kaijuengine.com/soloud/speech"
+
+Package speech will host the 1:1 Go port of the SoLoud speech audio source
+(klatt.cpp, tts.cpp, resonator.cpp/h, darray.cpp/h), per Phase 8 of the port
+plan.
+
+CONSTANTS
+
+const (
+	CASCADE_PARALLEL = 1
+	ALL_PARALLEL     = 2
+)
+    CASCADE_PARALLEL / ALL_PARALLEL mirror the klatt.h #defines (unused by the
+    20200207 code paths but kept for parity).
+
+const (
+	ELM_FN = iota
+	ELM_F1
+	ELM_F2
+	ELM_F3
+	ELM_B1
+	ELM_B2
+	ELM_B3
+	ELM_AN
+	ELM_A1
+	ELM_A2
+	ELM_A3
+	ELM_A4
+	ELM_A5
+	ELM_A6
+	ELM_AB
+	ELM_AV
+	ELM_AVC
+	ELM_ASP
+	ELM_AF
+	ELM_COUNT
+)
+    Eparm_e mirrors the enum of the same name.
+
+const (
+	ELM_FEATURE_ALV = 0x00000001
+	ELM_FEATURE_APR = 0x00000002
+	ELM_FEATURE_BCK = 0x00000004
+	ELM_FEATURE_BLB = 0x00000008
+	ELM_FEATURE_CNT = 0x00000010
+	ELM_FEATURE_DNT = 0x00000020
+	ELM_FEATURE_FNT = 0x00000040
+	ELM_FEATURE_FRC = 0x00000080
+	ELM_FEATURE_GLT = 0x00000100
+	ELM_FEATURE_HGH = 0x00000200
+	ELM_FEATURE_LAT = 0x00000400
+	ELM_FEATURE_LBD = 0x00000800
+	ELM_FEATURE_LBV = 0x00001000
+	ELM_FEATURE_LMD = 0x00002000
+	ELM_FEATURE_LOW = 0x00004000
+	ELM_FEATURE_MDL = 0x00008000
+	ELM_FEATURE_NAS = 0x00010000
+	ELM_FEATURE_PAL = 0x00020000
+	ELM_FEATURE_PLA = 0x00040000
+	ELM_FEATURE_RND = 0x00080000
+	ELM_FEATURE_RZD = 0x00100000
+	ELM_FEATURE_SMH = 0x00200000
+	ELM_FEATURE_STP = 0x00400000
+	ELM_FEATURE_UMD = 0x00800000
+	ELM_FEATURE_UNR = 0x01000000
+	ELM_FEATURE_VCD = 0x02000000
+	ELM_FEATURE_VEL = 0x04000000
+	ELM_FEATURE_VLS = 0x08000000
+	ELM_FEATURE_VWL = 0x10000000
+)
+    ELEMENT_FEATURES mirrors the enum of the same name.
+
+const (
+	ELM_END = iota
+	ELM_Q
+	ELM_P
+	ELM_PY
+	ELM_PZ
+	ELM_T
+	ELM_TY
+	ELM_TZ
+	ELM_K
+	ELM_KY
+	ELM_KZ
+	ELM_B
+	ELM_BY
+	ELM_BZ
+	ELM_D
+	ELM_DY
+	ELM_DZ
+	ELM_G
+	ELM_GY
+	ELM_GZ
+	ELM_M
+	ELM_N
+	ELM_NG
+	ELM_F
+	ELM_TH
+	ELM_S
+	ELM_SH
+	ELM_X
+	ELM_H
+	ELM_V
+	ELM_QQ
+	ELM_DH
+	ELM_DI
+	ELM_Z
+	ELM_ZZ
+	ELM_ZH
+	ELM_CH
+	ELM_CI
+	ELM_J
+	ELM_JY
+	ELM_L
+	ELM_LL
+	ELM_RX
+	ELM_R
+	ELM_W
+	ELM_Y
+	ELM_I
+	ELM_E
+	ELM_AA
+	ELM_U
+	ELM_O
+	ELM_OO
+	ELM_A
+	ELM_EE
+	ELM_ER
+	ELM_AR
+	ELM_AW
+	ELM_UU
+	ELM_AI
+	ELM_IE
+	ELM_OI
+	ELM_OU
+	ELM_OV
+	ELM_OA
+	ELM_IA
+	ELM_IB
+	ELM_AIR
+	ELM_OOR
+	ELM_OR
+)
+    ELEMENTS mirrors the enum of the same name (indices into gElement).
+
+const (
+	PHONEME_COUNT = 53
+	AMP_ADJ       = 14
+)
+const (
+	KW_SAW = iota
+	KW_TRIANGLE
+	KW_SIN
+	KW_SQUARE
+	KW_PULSE
+	KW_NOISE
+	KW_WARBLE
+)
+    KLATT_WAVEFORM mirrors the enum of the same name.
+
+const NPAR = 40
+    NPAR mirrors the klatt.h #define.
+
+const PI float32 = 3.1415926535897932384626433832795
+    PI mirrors the resonator.cpp PI #define (a float constant).
+
+
+FUNCTIONS
+
+func DBtoLIN(dB int) float32
+    DBtoLIN mirrors static float DBtoLIN(int dB): convert from decibels to a
+    linear scale factor.
+
+func PhoneToElm(aPhoneme []byte, aCount int, aElement *Darray) int
+    PhoneToElm mirrors static int klatt::phone_to_elm(char *aPhoneme, int
+    aCount, darray *aElement). aPhoneme must have at least aCount readable bytes
+    (Speech passes the zero-slack-padded darray data, like the C++).
+
+func XlateString(aString string, phone *Darray) int
+    XlateString mirrors the tts.h extern: int xlate_string(const char *string,
+    darray *phone).
+
+
+TYPES
+
+type Darray struct {
+	// Has unexported fields.
+}
+    Darray mirrors class darray.
+
+func NewDarray() *Darray
+    NewDarray mirrors darray::darray().
+
+func (d *Darray) Clear()
+    Clear mirrors darray::clear(). free(mData) is a GC no-op; the state reset is
+    kept 1:1.
+
+func (d *Darray) GetData() []byte
+    GetData mirrors darray::getData(). The result is valid until the next
+    Put/growth, like the C++ pointer.
+
+func (d *Darray) GetDataInPos(aPosition int) *byte
+    GetDataInPos mirrors darray::getDataInPos(int aPosition): returns a pointer
+    to the requested byte, growing the buffer as needed. The C++ growth loop
+    doubles mAllocChunk while walking newsize up to aPosition.
+
+func (d *Darray) GetSize() int
+    GetSize mirrors darray::getSize().
+
+func (d *Darray) Put(aData int)
+    Put mirrors darray::put(int aData).
+
+type Element struct {
+	// Has unexported fields.
+}
+    Element mirrors class Element in klatt.cpp. The unused mName/mFont/mDict/
+    mIpa fields are kept for 1:1 table parity.
+
+type Interp struct {
+	// Has unexported fields.
+}
+    Interp mirrors class Interp in klatt.cpp.
+
+type Klatt struct {
+	NspFr int
+
+	// Has unexported fields.
+}
+    Klatt mirrors class klatt.
+
+func NewKlatt() *Klatt
+    NewKlatt mirrors klatt's constructor initializer list.
+
+func (k *Klatt) Init(aBaseFrequency int, aBaseSpeed float32, aBaseDeclination float32, aBaseWaveform int)
+    Init mirrors klatt::init(int aBaseFrequency = 1330, float aBaseSpeed =
+    10.0f, float aBaseDeclination = 0.5f, int aBaseWaveform = KW_SAW). Go has no
+    default arguments; callers pass all four (Speech does).
+
+func (k *Klatt) Initsynth(aElementCount int, aElement []byte)
+
+func (k *Klatt) Synth(_ int, aSamplePointer []int16) int
+
+type KlattFrame struct {
+	// Has unexported fields.
+}
+    KlattFrame mirrors class klatt_frame.
+
+func NewKlattFrame() KlattFrame
+    NewKlattFrame mirrors klatt_frame's constructor initializer list.
+
+type PhonemeToElements struct {
+	// Has unexported fields.
+}
+    PhonemeToElements mirrors class PhonemeToElements: a lookup key plus up to 8
+    data bytes (count first, then element ids).
+
+type Resonator struct {
+	// Has unexported fields.
+}
+    Resonator mirrors class resonator.
+
+func NewResonator() *Resonator
+    NewResonator mirrors resonator::resonator() (mA = mB = mC = mP1 = mP2 = 0).
+
+func (r *Resonator) Antiresonate(input float32) float32
+    Antiresonate mirrors resonator::antiresonate: generic anti-resonator
+    function. Same as resonate except that a,b,c need to be set with
+    InitAntiresonator() and we save inputs in p1/p2 rather than outputs.
+    There is currently only one of these - "mNasalZero".
+
+func (r *Resonator) InitAntiresonator(aFrequency int, aBandwidth int, aSamplerate int)
+    InitAntiresonator mirrors resonator::initAntiresonator: convert formant
+    frequencies and bandwidth into anti-resonator difference equation constants
+    (first compute an ordinary resonator, then invert).
+
+func (r *Resonator) InitResonator(aFrequency int, aBandwidth int, aSamplerate int)
+    InitResonator mirrors resonator::initResonator: convert formant frequencies
+    and bandwidth into resonator difference equation coefficients.
+
+func (r *Resonator) Resonate(input float32) float32
+    Resonate mirrors resonator::resonate: generic resonator function.
+
+func (r *Resonator) SetGain(aG float32)
+    SetGain mirrors resonator::setGain.
+
+type Rule struct {
+	// Has unexported fields.
+}
+    Rule mirrors `typedef const char *Rule[4]`. The end flag marks the
+    {Anything, 0, Anything, Silent} sentinel row (match == NULL in C++).
+
+type Slope struct {
+	// Has unexported fields.
+}
+    Slope mirrors class Slope.
+
+func NewSlope() Slope
+    NewSlope mirrors Slope's constructor.
+

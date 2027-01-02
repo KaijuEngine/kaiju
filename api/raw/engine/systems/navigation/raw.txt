@@ -1,0 +1,528 @@
+package navigation // import "kaijuengine.com/engine/systems/navigation"
+
+Package navigation provides ground and surface-water routing in world
+coordinates.
+
+CONSTANTS
+
+const (
+	DebugCellSize   = cellSize
+	DebugCellHeight = cellHeight
+)
+const (
+	Solid uint8 = iota
+	Walk
+	Swim
+)
+const TileSize = 16
+
+VARIABLES
+
+var ErrUnavailable = errors.New("navigation unavailable")
+
+FUNCTIONS
+
+func GeometryDigest(g Geometry, profiles []Profile) [32]byte
+    GeometryDigest binds the exact terrain, imported collision, static cuts and
+    profile settings to the cooked result. Dynamic silhouettes are independent.
+
+func InspectHeightfields(source Source, k TileCoord, p Profile, visit func(*recast.Heightfield, *recast.CompactHeightfield)) error
+    InspectHeightfields repeats the baker's rasterization for a single tile of
+    an already validated geometry source. Intermediate fields aren't archived.
+
+func SetDebugSearch(rt Runtime, enabled bool)
+    SetDebugSearch retains at most one completed node pool for visual
+    inspection. Completed queries are normally discarded immediately, even on a
+    single step.
+
+func ToVec3(v Position) matrix.Vec3
+
+TYPES
+
+type Avoidance interface {
+	Velocity(Position, Position, Position, float32, float32, []Neighbor) Position
+}
+
+type BakeGroup struct {
+	Radius, Height, Step, Grade float32
+	Tiles                       []BakedTile `json:"tiles"`
+}
+
+type BakedLayer struct {
+	Origin, Limit Position
+	Layer         int32
+	DecodedBytes  uint32 `json:"decodedBytes,omitempty"`
+	// Zlib-compressed height, area, connectivity and Detour polygon data.
+	Digest [32]byte
+	Data   []byte
+}
+
+type BakedPath struct {
+	Itinerary
+	Legs [][]Segment `json:"legs,omitempty"`
+}
+    BakedPath holds the projected stops and the segments leaving each stop.
+    Each segment ends at a corner, an area change, or the next stop.
+
+func (p BakedPath) Sectors(size int) ([]worldstream.Coord, error)
+    Sectors returns the sorted residency set, including sectors briefly crossed
+    on diagonals and both adjacent sectors when passing exactly through a
+    corner.
+
+type BakedTile struct {
+	TileCoord
+	Fingerprint [32]byte
+	Layers      []BakedLayer `json:"layers,omitempty"`
+}
+
+type Baker interface {
+	Bake(context.Context, GeometrySource, []Profile, *Mesh) (*Mesh, error)
+}
+
+type Box struct {
+	Center   Position `json:"center"`
+	Rotation Position `json:"rotation"`
+	Half     Position `json:"half"`
+}
+
+func (b Box) Valid() bool
+
+type Crossing struct {
+	Region          int
+	Point, Approach Position
+}
+
+type CrowdAvoidance struct {
+	// Has unexported fields.
+}
+    CrowdAvoidance selects a local velocity with DetourCrowd's adaptive sampler.
+    Callers supply nearby agents in stable order from their spatial index.
+
+func (c *CrowdAvoidance) Velocity(pos, velocity, desired Position, radius, speed float32, neighbors []Neighbor) Position
+
+type CurrentSampler func(x, z float32) Vec2
+
+type DebugLayer struct {
+	Mesh          *detour.NavMesh
+	Tile          *detour.MeshTile
+	Coord         TileCoord
+	Origin, Limit Position
+	Dirty         bool
+
+	// Has unexported fields.
+}
+    DebugLayer is borrowed by VisitDebugLayers. Do not retain or mutate its
+    mesh. An entirely carved layer has no tile, but still has its original
+    bounds.
+
+func (d DebugLayer) Cache() (*tc.TileCacheLayer, *tc.TileCacheContourSet, error)
+    Cache rebuilds diagnostic regions and contours from a private copy of the
+    current tile cache, including the pending silhouette and water edits.
+
+type DebugSurface interface {
+	VisitPolygons(profile string, lo, hi Position, visit func([]Position, uint8))
+}
+
+type Face struct {
+	Points [3]Position
+	Area   uint8
+	// Water faces carry the depth at each vertex. The baker clips swimming
+	// surfaces against the same immersion threshold as the movement motor.
+	Depth [3]float32
+}
+
+type Geometry struct {
+	Faces []Face
+	Cuts  []Box
+	Links []Link
+}
+
+type GeometrySource interface{ NavigationGeometry() (Geometry, error) }
+
+type Grid [][][]int8
+
+func NewGrid(width, height, depth int) Grid
+
+func (g *Grid) BlockCell(pos matrix.Vec3i, blockType int8)
+
+func (g Grid) BlockedType(pos matrix.Vec3i) int8
+
+func (g Grid) Depth() int
+
+func (g Grid) Height() int
+
+func (g Grid) IsBlocked(pos matrix.Vec3i) bool
+
+func (g Grid) IsValid(pos matrix.Vec3i) bool
+
+func (g Grid) Width() int
+
+type Itinerary struct {
+	Loop  bool   `json:"loop,omitempty"`
+	Stops []Stop `json:"stops"`
+}
+    Itinerary describes named stops in travel order. A loop returns to the first
+    stop.
+
+func (r Itinerary) Validate() error
+
+type Link struct {
+	Start, End    Position
+	Radius        float32
+	Bidirectional bool
+}
+    Link connects walkable endpoints across a gap, stair, or ledge. Detour
+    resolves endpoints within the same tile or one of its eight neighbors.
+
+func (l Link) Validate() error
+
+type Mesh struct {
+	SourceDigest [32]byte    `json:"sourceDigest"`
+	Version      int         `json:"version"`
+	Profiles     []Profile   `json:"profiles"`
+	Groups       []BakeGroup `json:"groups"`
+}
+
+func BakeTiles(ctx context.Context, source GeometrySource, profiles []Profile, old *Mesh, include func(TileCoord) bool) (*Mesh, error)
+    BakeTiles restricts a recook to selected coordinates while still sampling
+    neighboring geometry needed by erosion and cross-tile portals.
+
+func (m *Mesh) ContentCost() (resident, scratch int64, err error)
+    ContentCost estimates the installed polygon backing and largest decoded
+    layer. The prepared document owns the compressed bytes. Detour aliases the
+    tile data.
+
+func (m *Mesh) Detail(graph *RegionGraph, sectors []worldstream.Coord) *Mesh
+    Detail selects a resident tile window in canonical bake order. The result
+    shares immutable profiles and layer buffers with the complete baked mesh.
+
+type Neighbor struct {
+	Position, Velocity Position
+	Radius             float32
+}
+
+type Node struct {
+	// Has unexported fields.
+}
+
+func AStar(grid Grid, start, end matrix.Vec3i) []*Node
+
+func (n Node) XYZ() matrix.Vec3i
+
+type PathStatus string
+
+const (
+	Pending     PathStatus = "pending"
+	Partial     PathStatus = "partial"
+	Ready       PathStatus = "ready"
+	Blocked     PathStatus = "blocked"
+	Unreachable PathStatus = "unreachable"
+	Arrived     PathStatus = "arrived"
+)
+type Planner interface {
+	Request(start, goal Position, profile string) (RequestID, error)
+	Result(RequestID) Route
+	Cancel(RequestID)
+	Step(budget int)
+}
+
+type PlannerMetrics struct {
+	Budget         int       `json:"budget"`
+	Charged        int       `json:"charged"`
+	Requests       int       `json:"requests"`
+	Queued         int       `json:"queued"`
+	PendingLayers  int       `json:"pendingLayers"`
+	Revision       uint64    `json:"revision"`
+	Edits          uint64    `json:"edits"`
+	Replans        uint64    `json:"replans"`
+	LastRebuildNS  int64     `json:"lastRebuildNs"`
+	TotalRebuildNS int64     `json:"totalRebuildNs"`
+	LastTile       TileCoord `json:"lastTile"`
+	LastLayer      int32     `json:"lastLayer"`
+}
+    PlannerMetrics is a simulation-thread snapshot for the current detail mesh.
+    Charged is the polygon budget allocated to searches in the last Step, not
+    the number of distinct nodes visited. Replans counts individual requests.
+
+type PolygonID [4]int32
+    PolygonID addresses an authored polygon by tile X, tile Z, layer and polygon
+    index. Detour's resident slot number can change after eviction.
+
+type Position = matrix.Vec3T[float32]
+    Position and Vec2 keep Detour's float32 layout even with the F64 build tag.
+
+func PositionFromVec3(v matrix.Vec3) Position
+
+type PriorityQueue []*Node
+
+func (pq PriorityQueue) Len() int
+
+func (pq PriorityQueue) Less(i, j int) bool
+
+func (pq *PriorityQueue) Pop() interface{}
+
+func (pq *PriorityQueue) Push(x interface{})
+
+func (pq PriorityQueue) Swap(i, j int)
+
+type Profile struct {
+	Name      string  `json:"name"`
+	Radius    float32 `json:"radius"`
+	Height    float32 `json:"height"`
+	Step      float32 `json:"step"`
+	Grade     float32 `json:"grade"`
+	Speed     float32 `json:"speed"`
+	SwimSpeed float32 `json:"swimSpeed,omitempty"`
+}
+
+func (p Profile) Validate() error
+
+type Projector interface {
+	Project(profile string, pos Position) (Position, bool)
+}
+    Projector is an optional motor query for the nearest local walk or swim
+    surface. Use ConstrainStep as well when moving, to check connectivity to the
+    previous point.
+
+type Region struct {
+	Sector   worldstream.Coord
+	Anchor   PolygonID
+	Min, Max Position
+	Exits    []Crossing `json:",omitempty"`
+}
+
+type RegionGraph struct {
+	Size     int
+	Profiles map[string][]Region
+}
+    RegionGraph keeps only traversable crossings between connected pieces of a
+    sector. Two floors in the same sector can belong to different pieces.
+
+func CookRegionGraph(mesh *Mesh, size int) (*RegionGraph, error)
+
+func MergeRegions(old, local *RegionGraph, changed map[worldstream.Coord]bool) *RegionGraph
+    MergeRegions replaces changed regions and their boundary crossings.
+    The local graph includes an unchanged halo. Polygon IDs match its connected
+    components to the global graph, including when several floors overlap.
+
+func (g *RegionGraph) Corridor(profile string, a, b Position) ([]Crossing, bool)
+    Corridor returns the crossings of a coarse route in traversal order.
+
+func (g *RegionGraph) Sector(p Position) worldstream.Coord
+
+type RequestID uint64
+
+type Route struct {
+	Version uint64
+	Status  PathStatus
+	Points  []Position
+	// Links lists the destination waypoint indices of off-mesh segments.
+	Links []int `json:",omitempty"`
+}
+
+type Runtime interface {
+	SetPosition(RequestID, Position)
+	Service
+	ApplyChanges() error
+	Capture() ([]byte, error)
+	Restored([]byte) (Runtime, error)
+}
+
+func OpenRuntime(asset *Mesh, current CurrentSampler) (Runtime, error)
+
+type RuntimeFactory func(*Mesh, CurrentSampler) (Runtime, error)
+    RuntimeFactory opens a baked map using the game's water field, when present.
+
+type Segment struct {
+	End     Position `json:"end"`
+	Area    uint8    `json:"area"`
+	Seconds float64  `json:"seconds"`
+}
+
+type Service interface {
+	Planner
+	Silhouettes
+	DebugSurface
+	ConstrainStep(string, Position, Position) bool
+	Profile(string) (Profile, bool)
+	SegmentClear(string, Position, Position) bool
+}
+    Service is the game-facing contract. A world and its requests belong to one
+    simulation thread.
+
+type Silhouettes interface {
+	SetSilhouette(id string, box Box, enabled bool) error
+	RemoveSilhouette(id string)
+}
+
+type Source Geometry
+
+func (s Source) NavigationGeometry() (Geometry, error)
+
+type Steering interface {
+	DesiredVelocity(position, target Position, profile Profile, current Vec2) Vec2
+}
+
+type Stop struct {
+	ID       string   `json:"id"`
+	Position Position `json:"position"`
+	Wait     float64  `json:"wait,omitempty"` // World minutes, interpreted by the caller.
+	Activity string   `json:"activity,omitempty"`
+}
+
+type StreamRuntime struct {
+	Runtime
+
+	// Has unexported fields.
+}
+    StreamRuntime preserves logical request IDs across changes of tile
+    residency. Its detailed search is always built in canonical bake order.
+    Raw polygon references are restored only against the exact same set of
+    immutable tiles.
+
+func OpenStream(detail Runtime, graph *RegionGraph, sectors []worldstream.Coord) *StreamRuntime
+
+func (w *StreamRuntime) Cancel(id RequestID)
+
+func (w *StreamRuntime) Capture() ([]byte, error)
+
+func (w *StreamRuntime) ContentBytes() int64
+
+func (w *StreamRuntime) Error() error
+
+func (w *StreamRuntime) NearbyDetail(inside func(worldstream.Coord) bool) []worldstream.Coord
+    NearbyDetail requests one sector beyond the simulation window only when a
+    live agent approaches the crossing on its coarse route.
+
+func (w *StreamRuntime) PendingLayers() int
+
+func (w *StreamRuntime) Project(profile string, pos Position) (Position, bool)
+
+func (w *StreamRuntime) Request(a, b Position, profile string) (RequestID, error)
+
+func (w *StreamRuntime) Restored(data []byte) (Runtime, error)
+
+func (w *StreamRuntime) Result(id RequestID) Route
+
+func (w *StreamRuntime) SetPosition(id RequestID, p Position)
+
+func (w *StreamRuntime) SetWaterWalkway(id string, f [][3]Position) error
+
+func (w *StreamRuntime) WaterWalkways() []string
+
+func (w *StreamRuntime) WithDetail(detail Runtime, keys []worldstream.Coord) (*StreamRuntime, error)
+    WithDetail stages a replacement without modifying the current planner or its
+    requests. Give it a fresh detail runtime. Built-in runtimes carry dynamic
+    obstacles and water patches across a window change, including ones outside
+    the old window.
+
+type SurfaceSteering struct{}
+
+func (SurfaceSteering) DesiredVelocity(position, target Position, p Profile, current Vec2) Vec2
+
+type TerrainBaker struct{}
+
+func (TerrainBaker) Bake(ctx context.Context, source GeometrySource, profiles []Profile, old *Mesh) (*Mesh, error)
+
+type TileCoord struct{ X, Z int32 }
+
+type Vec2 = matrix.Vec2T[float32]
+
+type WaterWalkways interface {
+	SetWaterWalkway(id string, faces [][3]Position) error
+	WaterWalkways() []string
+}
+    WaterWalkways reclassifies covered water as walkable, at the physical
+    surface height.
+
+type WorldMesh struct {
+	Revision uint64
+
+	// Has unexported fields.
+}
+
+func Open(asset *Mesh, current CurrentSampler) (*WorldMesh, error)
+
+func (w *WorldMesh) AppendCheckpoint(b []byte) ([]byte, error)
+    AppendCheckpoint writes the existing wire format into caller-owned storage.
+    Positions are sampled every tick. The sorted ticket IDs and search header
+    stay valid until the search set, frontier, or surface changes.
+
+func (w *WorldMesh) ApplyChanges() error
+    ApplyChanges flushes authored boxes before an editor snapshot or initial
+    world tick.
+
+func (w *WorldMesh) BakePath(profile string, route Itinerary) (BakedPath, error)
+    BakePath traces a route offline. Like Trace, it advances this world's
+    planner. Segment times use the selected profile's speed on each surface.
+
+func (w *WorldMesh) Cancel(id RequestID)
+
+func (w *WorldMesh) Capture() ([]byte, error)
+    Capture stores logical routes and bounded search progress. Polygon
+    references use the immutable layer slot allocated by the bake, including
+    after carving.
+
+func (w *WorldMesh) ConstrainStep(profile string, from, to Position) bool
+    ConstrainStep checks the proposed local movement against the active mesh.
+    Both endpoints must remain on connected polygons on the same surface.
+
+func (w *WorldMesh) ContentBytes() int64
+
+func (w *WorldMesh) Error() error
+
+func (w *WorldMesh) Metrics() PlannerMetrics
+
+func (w *WorldMesh) PendingLayers() int
+    PendingLayers reports how many dirty layers remain in the rebuild queue.
+
+func (w *WorldMesh) Profile(name string) (Profile, bool)
+
+func (w *WorldMesh) Project(profile string, pos Position) (Position, bool)
+
+func (w *WorldMesh) RemoveSilhouette(id string)
+
+func (w *WorldMesh) Request(a, b Position, name string) (RequestID, error)
+
+func (w *WorldMesh) Restore(data []byte) error
+
+func (w *WorldMesh) Restored(data []byte) (Runtime, error)
+    Restored stages an independent simulation for an atomic game checkpoint
+    restore.
+
+func (w *WorldMesh) Result(id RequestID) Route
+    Result returns a borrowed immutable route, valid through the next simulation
+    step.
+
+func (w *WorldMesh) SegmentClear(name string, a, b Position) bool
+
+func (w *WorldMesh) SetPosition(id RequestID, p Position)
+    SetPosition supplies the live start for the next replan after a topology
+    change.
+
+func (w *WorldMesh) SetSilhouette(id string, box Box, enabled bool) error
+
+func (w *WorldMesh) SetWaterWalkway(id string, faces [][3]Position) error
+
+func (w *WorldMesh) Step(budget int)
+    Step budgets polygon expansions across a bounded round-robin set of active
+    searches. A long route can keep its frontier while another NPC receives a
+    traversable prefix.
+
+func (w *WorldMesh) Trace(from, to Position, profile string) ([]Position, []uint8, error)
+    Trace completes an offline search on this mesh. Each area describes the
+    segment between consecutive points, including the shoreline crossings.
+
+func (w *WorldMesh) ValidateLinks(links []Link) error
+    ValidateLinks checks that each requested connection has at least one
+    clearance group where both ends attach to the baked (uncut) surface.
+
+func (w *WorldMesh) VisitDebugLayers(profile string, lo, hi Position, visit func(DebugLayer))
+
+func (w *WorldMesh) VisitPolygons(profile string, lo, hi Position, visit func([]Position, uint8))
+
+func (w *WorldMesh) VisitSearches(profile string, visit func(*detour.NavMeshQuery))
+    VisitSearches exposes node pools only for the duration of the callback.
+
+func (w *WorldMesh) WaterWalkways() []string
+

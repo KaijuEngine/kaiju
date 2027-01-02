@@ -1,0 +1,45 @@
+package gltfcodec // import "kaijuengine.com/rendering/loaders/gltfcodec"
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+FUNCTIONS
+
+func BasisInfo(data []byte) (width, height, levels int, err error)
+    BasisInfo checks the KTX2 header and level ranges without running the
+    transcoder. The glTF texture extension covers 2D ETC1S and UASTC LDR 4x4.
+
+func DecodeBasis(data []byte) ([]byte, error)
+    DecodeBasis returns the base mip as a lossless PNG for image-only consumers.
+
+func DecodeBasisASTC(data []byte) (width, height int, mips [][]byte, err error)
+    DecodeBasisASTC returns all supplied levels as ASTC LDR 4x4 blocks, largest
+    first.
+
+func DecodeBasisBC7(data []byte) (width, height int, mips [][]byte, err error)
+    DecodeBasisBC7 returns all supplied levels as BC7 blocks, largest first.
+
+func DecodeBasisRGBA(data []byte) (width, height int, pixels []byte, err error)
+    DecodeBasisRGBA returns straight-alpha RGBA8 pixels of the base level.
+
+func DecodeDraco(doc map[string]any, buffers *[][]byte) error
+    DecodeDraco expands compressed primitives into standard glTF accessors.
+    Use private copies of the accessor descriptors: two primitives may share a
+    fallback accessor, and each Draco payload has its own attribute IDs.
+
+func DecodeGeometry(doc map[string]any, buffers *[][]byte) error
+    DecodeGeometry converts compressed buffer views and primitives to ordinary
+    accessors. Meshopt must run first because it operates on buffer views.
+    The editor keeps the original encoding in its product and decodes a private
+    copy for inspection, just like the runtime.
+
+func DecodeMeshopt(doc map[string]any, buffers *[][]byte) error
+    DecodeMeshopt materializes compressed buffer views in independent buffers.
+    Accessor indices, offsets within the views and unrelated extensions survive.
+    Top-level extension lists are maintained by the glTF preprocessing pass.
+
+func IsGeometryCodec(name string) bool
+func IsMeshopt(name string) bool

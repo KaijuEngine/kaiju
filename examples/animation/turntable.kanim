@@ -1,0 +1,33 @@
+{
+    "version": 1,
+    "name": "Turntable",
+    "fps": 60,
+    "duration": 2,
+    "markers": [{"name": "Reverse", "time": 1}],
+    "tracks": [
+        {
+            "property": "position",
+            "axis": "y",
+            "keys": [
+                {"time": 0, "value": 0, "interpolation": "smooth"},
+                {"time": 1, "value": 0.25, "interpolation": "smooth"},
+                {"time": 2, "value": 0}
+            ]
+        },
+        {
+            "component": "turntable",
+            "property": "speed",
+            "keys": [
+                {"time": 0, "value": 0, "interpolation": "auto"},
+                {"time": 0.5, "value": 90, "interpolation": "auto"},
+                {"time": 1, "value": 0, "interpolation": "auto"},
+                {"time": 1.5, "value": 90, "interpolation": "auto"},
+                {"time": 2, "value": 0}
+            ]
+        }
+    ],
+    "cues": [
+        {"time": 0, "component": "turntable", "event": "reverse", "args": [false]},
+        {"time": 1, "component": "turntable", "event": "reverse", "args": [true]}
+    ]
+}

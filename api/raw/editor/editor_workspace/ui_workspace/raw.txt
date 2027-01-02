@@ -1,0 +1,61 @@
+package ui_workspace // import "kaijuengine.com/editor/editor_workspace/ui_workspace"
+
+
+CONSTANTS
+
+const DisplayName = "UI Studio"
+const ID = "ui"
+
+TYPES
+
+type UIWorkspace struct {
+	common_workspace.CommonWorkspace
+
+	// Has unexported fields.
+}
+
+func (w *UIWorkspace) ApplyStudio(base string, next *authoring.StudioDocument, data automation.Args) error
+
+func (w *UIWorkspace) AutomationPreviewStatus() (ready, dirty bool)
+
+func (w *UIWorkspace) Blur()
+
+func (w *UIWorkspace) Close()
+
+func (w *UIWorkspace) ContentGuidChanged(c project.ContentGuidChange)
+
+func (*UIWorkspace) DisplayName() string
+
+func (w *UIWorkspace) EditingUI(path string) bool
+
+func (w *UIWorkspace) Hotkeys() []common_workspace.HotKey
+
+func (*UIWorkspace) ID() string
+
+func (w *UIWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error
+
+func (w *UIWorkspace) IsFocusedOnInput() bool
+    Let the running preview receive shortcuts just like a focused text field.
+
+func (*UIWorkspace) IsRequired() bool
+
+func (w *UIWorkspace) Open()
+
+func (w *UIWorkspace) Redo()
+
+func (w *UIWorkspace) ShareStudio(p automation.StudioProposal) error
+    ShareStudio is called on the editor thread. Receiving a proposal never
+    changes the artist's source, current mode, viewport or sample data.
+
+func (w *UIWorkspace) Shutdown()
+
+func (w *UIWorkspace) StudioSnapshot() (automation.UIState, error)
+    The source text may temporarily be invalid. Keep it intact and expose a
+    private, parsed copy to automation without advancing the artist's history.
+
+func (w *UIWorkspace) Undo()
+
+func (w *UIWorkspace) UnsavedChanges() []editor_workspace.PendingChange
+
+func (w *UIWorkspace) Update(dt float64)
+

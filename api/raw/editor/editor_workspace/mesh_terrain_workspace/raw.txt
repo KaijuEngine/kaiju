@@ -1,0 +1,148 @@
+package mesh_terrain_workspace // import "kaijuengine.com/editor/editor_workspace/mesh_terrain_workspace"
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Package mesh_terrain_workspace owns the interactive terrain document and
+preview.
+
+CONSTANTS
+
+const ID = "mesh-terrain"
+
+TYPES
+
+type TerrainFrame struct {
+	View     *rendering.RenderView
+	ID, Mode string
+	Revision uint64
+	Trial    bool
+
+	// Has unexported fields.
+}
+    TerrainFrame identifies the visible preview across an asynchronous readback.
+    A trial can differ from the document returned by terrain.current.
+
+type Workspace struct {
+	common_workspace.CommonWorkspace
+
+	// Has unexported fields.
+}
+
+func (w *Workspace) AcceptTerrain() error
+
+func (w *Workspace) ApplyTerrain(draft *mt.Session) error
+    ApplyTerrain receives a revision-checked copy on the editor thread.
+
+func (w *Workspace) AutomationPreviewStatus() (ready, dirty bool)
+    The editor asks about readiness frequently. No mesh copies or GPU readbacks
+    are needed until a capture is requested.
+
+func (w *Workspace) Blur()
+
+func (w *Workspace) CheckAutomationAction() error
+    CheckAutomationAction protects trials and in-progress edits from editor
+    commands dispatched through MCP, including workspace undo and redo.
+
+func (w *Workspace) CheckCompile() error
+
+func (w *Workspace) CheckPublish() error
+
+func (w *Workspace) CheckSave(asCopy bool) error
+
+func (w *Workspace) CheckSaveTo(asCopy bool, folder string) error
+
+func (w *Workspace) Close()
+
+func (w *Workspace) Compile() (publish.Result, error)
+
+func (w *Workspace) ContentGuidChanged(c project.ContentGuidChange)
+
+func (w *Workspace) DiscardTerrain() error
+
+func (*Workspace) DisplayName() string
+
+func (w *Workspace) EditingTerrain(path string) bool
+
+func (*Workspace) Hotkeys() []common_workspace.HotKey
+
+func (*Workspace) ID() string
+
+func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error
+
+func (w *Workspace) InspectTerrainTool(args automation.Args) (automation.Args, error)
+
+func (*Workspace) IsRequired() bool
+
+func (w *Workspace) Open()
+
+func (w *Workspace) OpenTerrainSource(path string)
+    OpenTerrainSource handles an artist selection in either the Terrain picker
+    or the Content Browser. Reselecting a dirty source keeps its live edits.
+
+func (w *Workspace) PickTerrain(args map[string]any) (map[string]any, error)
+    PickTerrain uses the same front-face BVH and full resolution geometry as the
+    sculpt brushes, even if the current display is showing VG clusters.
+
+func (w *Workspace) PreviewRenderView() *rendering.RenderView
+
+func (w *Workspace) PreviewTerrain(draft *mt.Session) error
+    A proposal owns its private draft until the artist or a subsequent
+    revision-checked command explicitly accepts or discards it.
+
+func (w *Workspace) Publish() (publish.Result, error)
+
+func (w *Workspace) Redo()
+
+func (w *Workspace) Save() error
+
+func (w *Workspace) SaveAs() error
+
+func (w *Workspace) SaveTo(asCopy bool, folder string) error
+
+func (w *Workspace) SetTerrainTool(in automation.TerrainToolInput) error
+    Prepare everything before changing the UI. Switching the tool, loading a row
+    and selecting a point do not author an operation or add history.
+
+func (w *Workspace) SetTerrainView(args map[string]any) (map[string]any, error)
+    SetTerrainView changes only the preview, including when viewing a temporary
+    tool trial. Validate the entire request before touching the editor camera.
+
+func (w *Workspace) ShowTerrain(path, name string) error
+    ShowTerrain loads through the same source store as the workspace picker.
+    It never treats a new document as permission to discard existing work.
+
+func (w *Workspace) Shutdown()
+
+func (w *Workspace) TerrainCaptureFrame() (TerrainFrame, error)
+
+func (w *Workspace) TerrainInspector() automation.Args
+    Mirror zero and false values too. Operation's on-disk representation omits
+    them and would give a script an incomplete set of controls.
+
+func (w *Workspace) TerrainMaterialChannels() []string
+    TerrainMaterialChannels is a cheap read of the current accepted profile.
+    The Materials palette refreshes on open and should not copy the geometry.
+
+func (w *Workspace) TerrainProposal() (*mt.Session, error)
+
+func (w *Workspace) TerrainSnapshot() (*mt.Session, error)
+    TerrainSnapshot leaves the live document and undo stacks on the UI thread.
+
+func (w *Workspace) TerrainSourceState() map[string]any
+    TerrainSourceState identifies the applied source without copying its meshes
+    or exposing the live session to an automation script.
+
+func (w *Workspace) TerrainToolAction(revision, action string) error
+
+func (w *Workspace) TerrainToolCommand(args automation.Args) error
+
+func (w *Workspace) TerrainTrial() (*mt.Session, error)
+
+func (w *Workspace) TerrainView() (map[string]any, error)
+
+func (w *Workspace) Undo()
+
+func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange
+
+func (w *Workspace) Update(dt float64)
+

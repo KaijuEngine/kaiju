@@ -1,0 +1,286 @@
+package debug_utils // import "kaijuengine.com/recastnavigation/debug_utils"
+
+Package debug_utils implements debug visualization utilities for
+recastnavigation.
+
+CONSTANTS
+
+const Pi = 3.14159265
+    Pi is the value of PI used by debug drawing.
+
+
+FUNCTIONS
+
+func AppendArc(dd DebugDraw, x0, y0, z0, x1, y1, z1, h, as0, as1 float32, col uint32)
+    AppendArc appends arc line vertices.
+
+func AppendArrow(dd DebugDraw, x0, y0, z0, x1, y1, z1, as0, as1 float32, col uint32)
+    AppendArrow appends arrow line vertices.
+
+func AppendBox(dd DebugDraw, minx, miny, minz, maxx, maxy, maxz float32, fcol []uint32)
+    AppendBox appends filled box quad vertices.
+
+func AppendBoxPoints(dd DebugDraw, minx, miny, minz, maxx, maxy, maxz float32, col uint32)
+    AppendBoxPoints appends box point vertices (wireframe with all edges).
+
+func AppendBoxWire(dd DebugDraw, minx, miny, minz, maxx, maxy, maxz float32, col uint32)
+    AppendBoxWire appends box wireframe vertices.
+
+func AppendCircle(dd DebugDraw, x, y, z, r float32, col uint32)
+    AppendCircle appends circle line vertices.
+
+func AppendCross(dd DebugDraw, x, y, z, s float32, col uint32)
+    AppendCross appends cross line vertices.
+
+func AppendCylinder(dd DebugDraw, minx, miny, minz, maxx, maxy, maxz float32, col uint32)
+    AppendCylinder appends filled cylinder triangle vertices.
+
+func AppendCylinderWire(dd DebugDraw, minx, miny, minz, maxx, maxy, maxz float32, col uint32)
+    AppendCylinderWire appends cylinder wireframe vertices.
+
+func Arc(dd DebugDraw, x0, y0, z0, x1, y1, z1, h, as0, as1 float32, col uint32, lineWidth float32)
+    Arc draws an arc line.
+
+func Arrow(dd DebugDraw, x0, y0, z0, x1, y1, z1, as0, as1 float32, col uint32, lineWidth float32)
+    Arrow draws an arrow.
+
+func Box(dd DebugDraw, minx, miny, minz, maxx, maxy, maxz float32, fcol []uint32)
+    Box draws a filled box.
+
+func BoxWire(dd DebugDraw, minx, miny, minz, maxx, maxy, maxz float32, col uint32, lineWidth float32)
+    BoxWire draws a box wireframe.
+
+func CalcBoxColors(colTop, colSide uint32) [6]uint32
+    CalcBoxColors calculates face colors for a box.
+
+func Circle(dd DebugDraw, x, y, z, r float32, col uint32, lineWidth float32)
+    Circle draws a circle.
+
+func Cross(dd DebugDraw, x, y, z, size float32, col uint32, lineWidth float32)
+    Cross draws a cross.
+
+func Cylinder(dd DebugDraw, minx, miny, minz, maxx, maxy, maxz float32, col uint32)
+    Cylinder draws a filled cylinder.
+
+func CylinderWire(dd DebugDraw, minx, miny, minz, maxx, maxy, maxz float32, col uint32, lineWidth float32)
+    CylinderWire draws a cylinder wireframe.
+
+func DarkenCol(col uint32) uint32
+    DarkenCol darkens a color by halving RGB.
+
+func DebugDrawCompactHeightfieldDistance(dd DebugDraw, chf *recast.CompactHeightfield)
+    DebugDrawCompactHeightfieldDistance draws a compact heightfield colored by
+    distance.
+
+func DebugDrawCompactHeightfieldRegions(dd DebugDraw, chf *recast.CompactHeightfield)
+    DebugDrawCompactHeightfieldRegions draws a compact heightfield colored by
+    region.
+
+func DebugDrawCompactHeightfieldSolid(dd DebugDraw, chf *recast.CompactHeightfield)
+    DebugDrawCompactHeightfieldSolid draws a compact heightfield as solid quads.
+
+func DebugDrawContours(dd DebugDraw, cset *recast.ContourSet, alpha float32)
+    DebugDrawContours draws simplified contours.
+
+func DebugDrawHeightfieldLayer(dd DebugDraw, layer *recast.HeightfieldLayer, idx int)
+    DebugDrawHeightfieldLayer draws a single heightfield layer.
+
+func DebugDrawHeightfieldLayers(dd DebugDraw, lset *recast.HeightfieldLayerSet)
+    DebugDrawHeightfieldLayers draws all heightfield layers.
+
+func DebugDrawHeightfieldLayersRegions(dd DebugDraw, lset *recast.HeightfieldLayerSet)
+    DebugDrawHeightfieldLayersRegions draws all heightfield layers colored by
+    region.
+
+func DebugDrawHeightfieldSolid(dd DebugDraw, hf *recast.Heightfield)
+    DebugDrawHeightfieldSolid draws a heightfield as solid boxes.
+
+func DebugDrawHeightfieldWalkable(dd DebugDraw, hf *recast.Heightfield)
+    DebugDrawHeightfieldWalkable draws a heightfield colored by walkable area.
+
+func DebugDrawNavMesh(dd DebugDraw, mesh *detour.NavMesh, flags byte)
+    DebugDrawNavMesh draws the navigation mesh.
+
+func DebugDrawNavMeshBVTree(dd DebugDraw, mesh *detour.NavMesh)
+    DebugDrawNavMeshBVTree draws the bounding volume tree of a navigation mesh.
+
+func DebugDrawNavMeshNodes(dd DebugDraw, query *detour.NavMeshQuery)
+    DebugDrawNavMeshNodes draws pathfinding nodes.
+
+func DebugDrawNavMeshPoly(dd DebugDraw, mesh *detour.NavMesh, ref detour.PolyRef, col uint32)
+    DebugDrawNavMeshPoly draws a single polygon of a navigation mesh.
+
+func DebugDrawNavMeshPolysWithFlags(dd DebugDraw, mesh *detour.NavMesh, polyFlags uint16, col uint32)
+    DebugDrawNavMeshPolysWithFlags draws polygons with specific flags.
+
+func DebugDrawNavMeshPortals(dd DebugDraw, mesh *detour.NavMesh)
+    DebugDrawNavMeshPortals draws portal connections between tiles.
+
+func DebugDrawNavMeshWithClosedList(dd DebugDraw, mesh *detour.NavMesh, query *detour.NavMeshQuery, flags byte)
+    DebugDrawNavMeshWithClosedList draws the navigation mesh, optionally
+    highlighting the closed list.
+
+func DebugDrawPolyMesh(dd DebugDraw, mesh *recast.PolyMesh)
+    DebugDrawPolyMesh draws a polygon mesh.
+
+func DebugDrawPolyMeshDetail(dd DebugDraw, dmesh *recast.PolyMeshDetail)
+    DebugDrawPolyMeshDetail draws a detailed polygon mesh.
+
+func DebugDrawRawContours(dd DebugDraw, cset *recast.ContourSet, alpha float32)
+    DebugDrawRawContours draws raw contours.
+
+func DebugDrawRegionConnections(dd DebugDraw, cset *recast.ContourSet, alpha float32)
+    DebugDrawRegionConnections draws region connections as arcs.
+
+func DebugDrawTileCacheContours(dd DebugDraw, lcset *tc.TileCacheContourSet, orig [3]float32, cs, ch float32)
+    DebugDrawTileCacheContours draws tile cache contours.
+
+func DebugDrawTileCacheLayerAreas(dd DebugDraw, layer *tc.TileCacheLayer, cs, ch float32)
+    DebugDrawTileCacheLayerAreas draws tile cache layer areas.
+
+func DebugDrawTileCacheLayerRegions(dd DebugDraw, layer *tc.TileCacheLayer, cs, ch float32)
+    DebugDrawTileCacheLayerRegions draws tile cache layer regions.
+
+func DebugDrawTileCachePolyMesh(dd DebugDraw, lmesh *tc.TileCachePolyMesh, orig [3]float32, cs, ch float32)
+    DebugDrawTileCachePolyMesh draws tile cache poly mesh.
+
+func DebugDrawTriMesh(dd DebugDraw, verts []float32, nverts int, tris []int, normals []float32, ntris int, flags []uint8, texScale float32)
+    DebugDrawTriMesh draws a triangle mesh with texturing.
+
+func DebugDrawTriMeshSlope(dd DebugDraw, verts []float32, nverts int, tris []int, normals []float32, ntris int, walkableSlopeAngle, texScale float32)
+    DebugDrawTriMeshSlope draws a triangle mesh colored by slope.
+
+func DumpCompactHeightfield(chf *recast.CompactHeightfield, io FileIO) bool
+    DumpCompactHeightfield writes a CompactHeightfield to a binary stream.
+
+func DumpContourSet(cset *recast.ContourSet, io FileIO) bool
+    DumpContourSet writes a ContourSet to a binary stream.
+
+func DumpPolyMeshDetailToObj(dmesh *recast.PolyMeshDetail, io FileIO) bool
+    DumpPolyMeshDetailToObj writes a rcPolyMeshDetail to a Wavefront OBJ file.
+
+func DumpPolyMeshToObj(pmesh *recast.PolyMesh, io FileIO) bool
+    DumpPolyMeshToObj writes a rcPolyMesh to a Wavefront OBJ file through the
+    given FileIO interface.
+
+func GridXZ(dd DebugDraw, ox, oy, oz float32, w, h int, size float32, col uint32, lineWidth float32)
+    GridXZ draws a grid on the XZ plane.
+
+func IntToCol(i, a int) uint32
+    IntToCol converts an integer index to a packed color.
+
+func IntToColFloat(i int) [3]float32
+    IntToColFloat converts an integer index to float color.
+
+func LerpCol(ca, cb uint32, u uint32) uint32
+    LerpCol linearly interpolates between two colors.
+
+func LogBuildTimes(ctx BuildTimerLogger, totalTimeUsec int)
+    LogBuildTimes prints timing information for the Recast build process.
+
+func MultCol(col uint32, d uint32) uint32
+    MultCol multiplies the RGB channels of a color by a factor.
+
+func RGBA(r, g, b, a int) uint32
+    RGBA packs RGBA values into a uint32 color.
+
+func RGBAf(fr, fg, fb, fa float32) uint32
+    RGBAf packs float RGBA values into a uint32 color.
+
+func ReadCompactHeightfield(chf *recast.CompactHeightfield, io FileIO) bool
+    ReadCompactHeightfield reads a CompactHeightfield from a binary stream.
+
+func ReadContourSet(cset *recast.ContourSet, io FileIO) bool
+    ReadContourSet reads a ContourSet from a binary stream.
+
+func TransCol(c uint32, a uint32) uint32
+    TransCol replaces the alpha channel of a color.
+
+
+TYPES
+
+type BuildTimerLogger interface {
+	Log(category int, format string, args ...interface{})
+	GetAccumulatedTime(label int) int
+}
+    LogBuildTimes logs build times for the Recast build process. This is a
+    convenience function that works with Context-like logging.
+
+type DebugDraw interface {
+	DepthMask(state bool)
+	Texture(state bool)
+	Begin(prim DrawPrimitives, size float32)
+	VertexPosColor(pos [3]float32, color uint32)
+	VertexXYZColor(x, y, z float32, color uint32)
+	VertexPosColorUV(pos [3]float32, color uint32, uv [2]float32)
+	VertexXYZColorUV(x, y, z float32, color uint32, u, v float32)
+	End()
+	AreaToCol(area uint32) uint32
+}
+    DebugDraw is the abstract interface for debug rendering.
+
+type DisplayList struct {
+	// Has unexported fields.
+}
+    DisplayList stores a list of debug draw commands for later replay.
+
+func NewDisplayList(cap int) *DisplayList
+    NewDisplayList creates a new display list.
+
+func (dl *DisplayList) AreaToCol(area uint32) uint32
+    AreaToCol returns color for area (uses IntToCol).
+
+func (dl *DisplayList) Begin(prim DrawPrimitives, size float32)
+    Begin starts recording primitives.
+
+func (dl *DisplayList) Clear()
+    Clear clears the display list.
+
+func (dl *DisplayList) DepthMask(state bool)
+    DepthMask sets depth mask state.
+
+func (dl *DisplayList) Draw(dd DebugDraw)
+    Draw replays the display list to the given debug draw interface.
+
+func (dl *DisplayList) End()
+    End ends recording.
+
+func (dl *DisplayList) Texture(state bool)
+    Texture is a no-op for DisplayList.
+
+func (dl *DisplayList) VertexPosColor(pos [3]float32, color uint32)
+    VertexPosColor records a vertex with position array and color.
+
+func (dl *DisplayList) VertexPosColorUV(pos [3]float32, color uint32, uv [2]float32)
+    VertexPosColorUV records a vertex with UV (unused in display list).
+
+func (dl *DisplayList) VertexXYZColor(x, y, z float32, color uint32)
+    VertexXYZColor records a vertex with x,y,z and color.
+
+func (dl *DisplayList) VertexXYZColorUV(x, y, z float32, color uint32, u, v float32)
+    VertexXYZColorUV records a vertex with UV (unused in display list).
+
+type DrawNavMeshFlags int
+    DrawNavMeshFlags defines flags for nav mesh drawing.
+
+const (
+	DrawNavMeshOffMeshCons DrawNavMeshFlags = 0x01
+	DrawNavMeshClosedList  DrawNavMeshFlags = 0x02
+	DrawNavMeshColorTiles  DrawNavMeshFlags = 0x04
+)
+type DrawPrimitives int
+
+const (
+	DrawPoints DrawPrimitives = iota
+	DrawLines
+	DrawTris
+	DrawQuads
+)
+type FileIO interface {
+	IsWriting() bool
+	IsReading() bool
+	Write(ptr []byte) bool
+	Read(ptr []byte) bool
+}
+    FileIO is the abstract interface for file or stream input/output operations.
+

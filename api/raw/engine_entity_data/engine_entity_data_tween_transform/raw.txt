@@ -1,0 +1,106 @@
+package engine_entity_data_tween_transform // import "kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
+
+
+FUNCTIONS
+
+func BindingKey() string
+func TimelineBindingKey() string
+
+TYPES
+
+type Easing int
+
+const (
+	EasingLinear Easing = iota
+	EasingIn
+	EasingOut
+	EasingInAndOut
+	EasingInSine
+	EasingOutSine
+	EasingInAndOutSine
+	EasingInQuad
+	EasingOutQuad
+	EasingInAndOutQuad
+	EasingInCubic
+	EasingOutCubic
+	EasingInAndOutCubic
+	EasingInQuart
+	EasingOutQuart
+	EasingInAndOutQuart
+	EasingInQuint
+	EasingOutQuint
+	EasingInAndOutQuint
+	EasingInExpo
+	EasingOutExpo
+	EasingInAndOutExpo
+	EasingInCirc
+	EasingOutCirc
+	EasingInAndOutCirc
+	EasingInBack
+	EasingOutBack
+	EasingInAndOutBack
+	EasingInElastic
+	EasingOutElastic
+	EasingInAndOutElastic
+	EasingInBounce
+	EasingOutBounce
+	EasingInAndOutBounce
+)
+type Repeat int
+
+const (
+	RepeatNone Repeat = iota
+	RepeatLoop
+	RepeatPingPong
+)
+type TimelineEntityData struct {
+	Clip string `tip:"Define the transform timeline in JSON, including its keyframes, playback mode, speed and autoplay setting."`
+}
+    TimelineEntityData uses a JSON string so variable-length tracks round-trip
+    through the editor's scalar entity bindings and the binary stage packer.
+
+func (d TimelineEntityData) Init(e *engine.Entity, h *engine.Host)
+
+type TimelinePlayer struct {
+	// Has unexported fields.
+}
+    TimelinePlayer is owned by the entity and advances on simulation updates.
+    Control it from the host's main thread.
+
+func TimelineFor(e *engine.Entity) *TimelinePlayer
+
+func (p *TimelinePlayer) Duration() float64
+
+func (p *TimelinePlayer) Mode() string
+
+func (p *TimelinePlayer) Name() string
+
+func (p *TimelinePlayer) Pause()
+
+func (p *TimelinePlayer) Play()
+
+func (p *TimelinePlayer) Playing() bool
+
+func (p *TimelinePlayer) Seek(t float64) error
+    Seek pauses on an exact clip time, including the endpoint of looping clips.
+    A subsequent Play starts on the forward leg of a pingpong clip.
+
+func (p *TimelinePlayer) Speed() float64
+
+func (p *TimelinePlayer) Time() float64
+
+type TweenTransformEntityData struct {
+	Position    matrix.Vec3 `tip:"Set the target world position or the offset added to the starting world position."`
+	Rotation    matrix.Vec3 `tip:"Set the target world rotation in degrees or the angles added to the starting rotation."`
+	Scale       matrix.Vec3 `tip:"Set the target world scale or the amount added to each starting scale component."`
+	Repeat      Repeat      `tip:"Play once, loop from the start or alternate forward and backward in ping-pong mode."`
+	Easing      Easing      `tip:"Choose how progress changes over time, controlling acceleration and deceleration."`
+	Time        float64     `tip:"Set the duration of one forward or backward pass in seconds."`
+	Delay       float64     `tip:"Wait this many seconds before each pass, including repeats."`
+	RepeatDelay float64     `tip:"Reserved for a separate repeat delay. Playback currently uses Delay before every pass."`
+	RepeatCount int         `tip:"Set the total loops or ping-pong round trips. Zero or a negative value repeats indefinitely in repeat modes."`
+	IsAbsolute  bool        `tip:"Use world targets directly. When off, add Position, Rotation and Scale to their starting world values."`
+}
+
+func (d TweenTransformEntityData) Init(e *engine.Entity, host *engine.Host)
+

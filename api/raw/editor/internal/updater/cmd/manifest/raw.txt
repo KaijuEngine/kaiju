@@ -1,0 +1,2 @@
+Package the final release bytes in a signed manifest. Only the trusted release
+job receives the signing seed. No signing material goes into src.zip.

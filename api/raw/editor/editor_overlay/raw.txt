@@ -1,0 +1,11 @@
+package editor_overlay // import "kaijuengine.com/editor/editor_overlay"
+
+Package editor_overlay provides shared modal keyboard handling.
+
+FUNCTIONS
+
+func OnEscape(host *engine.Host, cancel func()) func()
+func OnKey(host *engine.Host, handle func(int)) func()
+    OnKey defers handling until keyboard dispatch has finished. Closing a popup
+    may unregister callbacks or open a new modal on the same key.
+

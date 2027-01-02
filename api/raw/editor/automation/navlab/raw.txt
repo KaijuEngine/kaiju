@@ -1,0 +1,25 @@
+package navlab // import "kaijuengine.com/editor/automation/navlab"
+
+Package navlab exposes a private in-memory navigation runtime to automation.
+It accepts world geometry directly, independent of a Stage or graphics device.
+
+FUNCTIONS
+
+func Describe(name string) session.Schema
+func Operations() []session.Operation
+
+TYPES
+
+type Simulation struct {
+	// Has unexported fields.
+}
+
+func (s *Simulation) Call(ctx context.Context, draft **Simulation, name string, a args) (any, error)
+    Call shares immutable bake products. The first command in a script forks
+    mutable state, including pending cuts and in-flight search frontiers.
+    The host only publishes draft after the entire script commits.
+
+func (s *Simulation) Stage(ctx context.Context, draft **Simulation, d *authoring.Document, name string, a args) (any, error)
+    Stage always snapshots the document in the current transaction. The
+    simulation does not keep live entities or references to mutable documents.
+

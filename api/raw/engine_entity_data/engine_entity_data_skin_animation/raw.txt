@@ -1,0 +1,30 @@
+package engine_entity_data_skin_animation // import "kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
+
+
+FUNCTIONS
+
+func BindingKey() string
+
+TYPES
+
+type MeshSkinningAnimation struct {
+	// Has unexported fields.
+}
+
+func (a *MeshSkinningAnimation) SetAnimation(name string)
+
+type SkinAnimationEntityData struct {
+	MeshId       content_id.Mesh         `tip:"Choose the mesh asset that supplies the skeleton and animation clips."`
+	AnimName     string                  `options:"animations" tip:"Choose which clip from the selected mesh drives the skeleton."`
+	MorphWeights []framework.MorphWeight `tip:"Named shape weights used when the selected clip has no weight channel. Clear the clip to edit the resting shape."`
+}
+
+func (c SkinAnimationEntityData) ApplyInitialPose(e *engine.Entity, host *engine.Host) error
+    ApplyInitialPose samples a deterministic frame for editor captures without
+    registering a live player or advancing the simulation.
+
+func (c SkinAnimationEntityData) Init(e *engine.Entity, host *engine.Host)
+
+func (SkinAnimationEntityData) RequiresMeshOnInit() bool
+    Both the rest pose and clip player bind to the entity's mesh at Init.
+

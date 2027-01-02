@@ -1,0 +1,86 @@
+package nescase // import "kaijuengine.com/integration_testing/nescase"
+
+Package nescase defines the shared, renderer-independent NES capture protocol.
+
+CONSTANTS
+
+const StylesheetSHA256 = "566f9d53f7d651de7069d37ff056bd701752713054afa580a9bd9e9e9864e2d3"
+
+FUNCTIONS
+
+func Hash(b []byte) string
+func NativeSupport(c Case) error
+
+TYPES
+
+type Action struct {
+	Op     string  `json:"op"`
+	Target string  `json:"target,omitempty"`
+	Key    string  `json:"key,omitempty"`
+	Value  any     `json:"value,omitempty"`
+	X      float64 `json:"x,omitempty"`
+	Y      float64 `json:"y,omitempty"`
+	Width  int     `json:"width,omitempty"`
+	Height int     `json:"height,omitempty"`
+}
+
+type Case struct {
+	ID        string   `json:"id"`
+	HTML      string   `json:"html"`
+	Width     int      `json:"width"`
+	Height    int      `json:"height"`
+	DPR       float64  `json:"dpr"`
+	ClockMS   float64  `json:"clockMs"`
+	Actions   []Action `json:"actions"`
+	Measure   []string `json:"measure"`
+	Reference string   `json:"reference"`
+}
+
+func (c Case) CaptureSize() (int, int)
+
+func (c Case) ValidatePixels(w, h int) error
+
+type Font struct {
+	Family        string `json:"family"`
+	Source        string `json:"source"`
+	License       string `json:"license"`
+	SHA256        string `json:"sha256,omitempty"`
+	LicenseSHA256 string `json:"licenseSHA256,omitempty"`
+}
+
+type Manifest struct {
+	Schema           int    `json:"schema"`
+	Stylesheet       string `json:"stylesheet"`
+	StylesheetSHA256 string `json:"stylesheetSHA256"`
+	Font             Font   `json:"font"`
+	Capabilities     string `json:"capabilities"`
+	Cases            []Case `json:"cases"`
+}
+
+func Decode(b []byte) (Manifest, error)
+
+func Load(path string) (Manifest, error)
+
+func (m Manifest) AssetPins() map[string]string
+
+func (m Manifest) Case(id string) (Case, error)
+
+func (m Manifest) Validate() error
+
+func (m Manifest) ValidateAssets(root fs.FS, requirePins bool) error
+    ValidateAssets always verifies actual local bytes. requirePins forbids
+    bootstrap font metadata.
+
+func (m Manifest) VerifyInputs(root string) (map[string]string, error)
+
+type Readiness struct {
+	// Has unexported fields.
+}
+
+func (r *Readiness) Observe(signature string, rendered, resourcesReady bool) bool
+    Observe requires two unchanged updates after a clean, submitted frame.
+
+type UnsupportedError struct{ Reason string }
+
+func (e *UnsupportedError) Error() string
+

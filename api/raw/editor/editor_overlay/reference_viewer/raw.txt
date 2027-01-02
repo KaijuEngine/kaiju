@@ -1,0 +1,16 @@
+package reference_viewer // import "kaijuengine.com/editor/editor_overlay/reference_viewer"
+
+
+TYPES
+
+type ReferenceViewer struct {
+	OnClose    events.Event
+	OnNavigate func(root, ref project.ContentReference)
+
+	// Has unexported fields.
+}
+
+func Show(host *engine.Host, p *project.Project, id string) (*ReferenceViewer, error)
+
+func (o *ReferenceViewer) Close()
+

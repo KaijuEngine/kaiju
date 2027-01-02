@@ -1,0 +1,39 @@
+package shader_output // import "kaijuengine.com/editor/editor_workspace/shader_output"
+
+Package shader_output publishes validated shader builds to a project's content
+database with rollback on failure.
+
+FUNCTIONS
+
+func Publish(ed Editor, write func(*Bundle) error) error
+    Publish defers editor notifications until all files and manifest entries are
+    durable. On error it restores bytes, names and IDs in reverse order.
+
+func ValidateReload(cache *rendering.ShaderCache, data rendering.ShaderData) error
+    ValidateReload checks the pending stages before the database assigns new
+    IDs. Compile uses the presence of the SPV references to select the stages.
+
+
+TYPES
+
+type Bundle struct {
+	// Has unexported fields.
+}
+
+func (b *Bundle) Asset(id, name string, data []byte, cat content_database.ContentCategory) (string, error)
+    Asset creates a new content entry or updates it in place. A blank name
+    leaves an existing project's filename alone.
+
+func (b *Bundle) Shader(id, graphName string, data *rendering.ShaderData, binaries map[string][]byte) (string, error)
+    Shader writes the exact reflected bytes, then the document referring to
+    their permanent content IDs. Only graph-owned outputs follow a graph rename.
+
+func (b *Bundle) Source(path string, data []byte) error
+    Source writes a generated source file outside the content database.
+
+type Editor interface {
+	ProjectFileSystem() *project_file_system.FileSystem
+	Cache() *content_database.Cache
+	Events() *editor_events.EditorEvents
+}
+

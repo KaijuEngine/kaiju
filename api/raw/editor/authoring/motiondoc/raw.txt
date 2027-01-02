@@ -1,0 +1,57 @@
+package motiondoc // import "kaijuengine.com/editor/authoring/motiondoc"
+
+Package motiondoc forwards the editor's original drawing API to the runtime
+decoder so games and automation share the same composition format.
+
+FUNCTIONS
+
+func Build(a map[string]any) (*motion.Canvas, error)
+func BuildWithImages(a map[string]any, accept func(string) bool) (*motion.Canvas, error)
+func Path(commands any) (*motion.Path, error)
+func StockFont(face string) bool
+func StockImage(key string) bool
+func Text(c *motion.Canvas, a map[string]any) (*motion.Shape, error)
+
+TYPES
+
+type Draft struct {
+	// Has unexported fields.
+}
+    Drafts are immutable. A transaction may be previewed and discarded without
+    touching the previous revision. History retains only bounded source data.
+
+func New(data []byte) (*Draft, error)
+
+func (d *Draft) Apply(revision string, edits []Edit) (*Draft, error)
+    Apply validates the final document, so a single edit can refer to an object
+    added later in the same transaction. Project binding happens before publish.
+
+func (d *Draft) Data() []byte
+
+func (d *Draft) FreezeFrame(ctx context.Context, t float64) ([]Edit, error)
+    FreezeFrame prepares a single undoable conversion of procedural graphics.
+
+func (d *Draft) Preview(edits []Edit) (runtime.Document, error)
+    Preview applies a gesture to a private tree without serializing it or
+    creating history. Compile before drawing. Commit through Apply on release.
+
+func (d *Draft) Redo() (*Draft, error)
+
+func (d *Draft) Replace(revision string, data []byte) (*Draft, error)
+    Replace commits a reviewed source (including a multi-edit AI proposal) as
+    one history step. Keep exact bytes so undo restores the original revision.
+
+func (d *Draft) Revision() string
+
+func (d *Draft) Source() (runtime.Document, error)
+
+func (d *Draft) Undo() (*Draft, error)
+
+type Edit struct {
+	Op, ID, Parent, Before string
+	Values                 map[string]any
+	Unset                  []string
+}
+    An Edit addresses authored identities, never an evaluated pose or an array
+    index. Parent is a group ID (empty for root). Before is a sibling ID.
+

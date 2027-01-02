@@ -1,0 +1,2636 @@
+package soloud // import "kaijuengine.com/soloud"
+
+Package soloud is the Kaiju Go port of SoLoud 20200207. Import the backend
+subpackage to register platform audio devices. The core always provides the
+timed NoSound mixer and the manually driven null driver.
+
+CONSTANTS
+
+const (
+	// FILTERS_PER_STREAM: maximum number of filters per stream.
+	FILTERS_PER_STREAM = 8
+	// SAMPLE_GRANULARITY: number of samples to process on one go.
+	SAMPLE_GRANULARITY = 512
+	// VOICE_COUNT: maximum number of concurrent voices (hard limit is 4095).
+	VOICE_COUNT = 1024
+	// MAX_CHANNELS: 1)mono, 2)stereo 4)quad 6)5.1 8)7.1
+	MAX_CHANNELS = 8
+)
+    Configuration defines (see the "Configuration defines" block in soloud.h).
+
+const (
+	AUTO = iota
+	SDL1
+	SDL2
+	PORTAUDIO
+	WINMM
+	XAUDIO2
+	WASAPI
+	ALSA
+	JACK
+	OSS
+	OPENAL
+	COREAUDIO
+	OPENSLES
+	VITA_HOMEBREW
+	MINIAUDIO
+	NOSOUND
+	NULLDRIVER
+	// WEBAUDIO is a Go-port extension (Phase 13): the C++ 20200207
+	// snapshot has no WebAudio backend (its emscripten builds drove SDL2
+	// audio), so the js/wasm backend registers under a new id appended
+	// after the C++ enum, keeping every C++ value stable. Only compiled
+	// into builds that import kaiju/soloud/backend with the js tag.
+	WEBAUDIO
+	BACKEND_MAX
+)
+    BACKENDS mirrors enum Soloud::BACKENDS. The constants are untyped so they
+    can be passed both as backend IDs and as "default" sentinels (AUTO) for
+    samplerate/buffersize, matching the C++ init() defaults.
+
+const (
+	// CLIP_ROUNDOFF: use round-off clipper.
+	CLIP_ROUNDOFF = 1
+	// ENABLE_VISUALIZATION: enable visualization data gathering.
+	ENABLE_VISUALIZATION = 2
+	// LEFT_HANDED_3D: left-handed 3d coordinate system.
+	LEFT_HANDED_3D = 4
+	// NO_FPU_REGISTER_CHANGE: (x86) do not change FPU register settings.
+	NO_FPU_REGISTER_CHANGE = 8
+)
+    FLAGS mirrors enum Soloud::FLAGS.
+
+const (
+	// PROCESS_3D: this audio instance is affected by 3d processing.
+	PROCESS_3D = 8
+	// LISTENER_RELATIVE: listener-relative 3d coordinates.
+	LISTENER_RELATIVE = 16
+	// INAUDIBLE_KILL: if inaudible, should be killed (default = don't kill).
+	INAUDIBLE_KILL = 64
+	// INAUDIBLE_TICK: if inaudible, should still be ticked (default = pause).
+	INAUDIBLE_TICK = 128
+)
+    Shared flag values between AudioSource::FLAGS and AudioSourceInstance::FLAGS
+    (identical names and values in soloud_audiosource.h): PROCESS_3D,
+    LISTENER_RELATIVE, INAUDIBLE_KILL, INAUDIBLE_TICK.
+
+const (
+	// SHOULD_LOOP: the instances from this audio source should loop.
+	SHOULD_LOOP = 1
+	// SINGLE_INSTANCE: only one instance of this audio source should play
+	// at the same time.
+	SINGLE_INSTANCE = 2
+	// VISUALIZATION_DATA: visualization data gathering enabled. Only for busses.
+	VISUALIZATION_DATA = 4
+	// DISTANCE_DELAY: delay start of sound by the distance from listener.
+	DISTANCE_DELAY = 32
+)
+    AudioSource::FLAGS values unique to AudioSource.
+
+const (
+	// LOOPING: this audio instance loops (if supported).
+	LOOPING = 1
+	// PROTECTED: this audio instance is protected - won't get stopped if we
+	// run out of voices.
+	PROTECTED = 2
+	// PAUSED: this audio instance is paused.
+	PAUSED = 4
+	// INAUDIBLE: currently inaudible.
+	INAUDIBLE = 32
+)
+    AudioSourceInstance::FLAGS values unique to AudioSourceInstance.
+
+const (
+	// NO_ATTENUATION: no attenuation.
+	NO_ATTENUATION = 0
+	// INVERSE_DISTANCE: inverse distance attenuation model.
+	INVERSE_DISTANCE = 1
+	// LINEAR_DISTANCE: linear distance attenuation model.
+	LINEAR_DISTANCE = 2
+	// EXPONENTIAL_DISTANCE: exponential distance attenuation model.
+	EXPONENTIAL_DISTANCE = 3
+)
+    AudioSource::ATTENUATION_MODELS mirrors the enum of the same name.
+
+const (
+	LOWPASS  = 0
+	HIGHPASS = 1
+	BANDPASS = 2
+)
+    BiquadResonantFilter FILTERTYPE mirrors enum
+    BiquadResonantFilter::FILTERTYPE.
+
+const (
+	TYPE      = 1
+	FREQUENCY = 2
+	RESONANCE = 3
+)
+    BiquadResonantFilter FILTERATTRIBUTE mirrors enum
+    BiquadResonantFilter::FILTERATTRIBUTE (WET = 0 is the shared constant).
+
+const (
+	ECHO_DELAY = 1
+	DECAY      = 2
+	FILTER     = 3
+)
+    EchoFilter FILTERATTRIBUTE mirrors enum EchoFilter::FILTERATTRIBUTE.
+    DELAY collides with FlangerFilter::FILTERPARAMS' DELAY, so it carries an
+    ECHO_ prefix; the other names are unique and kept verbatim. WET = 0 is the
+    shared constant.
+
+const (
+	// M_PI_2 mirrors #define M_PI_2 1.5707963...f.
+	M_PI_2 float32 = 1.570796326794896619231321691639751442098584699687
+	// WR5000: cos(M_PI_2*0.5000).
+	WR5000 float32 = 0.707106781186547524400844362104849039284835937688
+	// WR2500: cos(M_PI_2*0.2500).
+	WR2500 float32 = 0.923879532511286756128183189396788286822416625863
+	// WI2500: sin(M_PI_2*0.2500).
+	WI2500 float32 = 0.382683432365089771728459984030398866761344562485
+	// WR1250: cos(M_PI_2*0.1250).
+	WR1250 float32 = 0.980785280403230449126182236134239036973933730893
+	// WI1250: sin(M_PI_2*0.1250).
+	WI1250 float32 = 0.195090322016128267848284868477022240927691617751
+	// WR3750: cos(M_PI_2*0.3750).
+	WR3750 float32 = 0.831469612302545237078788377617905756738560811987
+	// WI3750: sin(M_PI_2*0.3750).
+	WI3750 float32 = 0.555570233019602224742830813948532874374937190754
+)
+    fftimpl constants (top of soloud_fft.cpp). The float values mirror the C++
+    float (#...f) literals; untyped constants, so they round to float32 exactly
+    like the C++ literals when used with float32 operands.
+
+const (
+	CDFT_LOOP_DIV = 32
+	RDFT_LOOP_DIV = 64
+	DCST_LOOP_DIV = 64
+)
+    CDFT_LOOP_DIV controls the CDFT's speed & tolerance. RDFT_LOOP_DIV and
+    DCST_LOOP_DIV are defined in the C++ file but only used by the rdft/dct code
+    paths that SoLoud 20200207 does not include; they are kept for structural
+    parity.
+
+const (
+	FLOAT_PARAM = 0
+	INT_PARAM   = 1
+	BOOL_PARAM  = 2
+)
+    Filter parameter type constants mirror enum Filter::PARAMTYPE.
+
+const (
+	FLANGER_DELAY = 1
+	FLANGER_FREQ  = 2
+)
+    FlangerFilter FILTERPARAMS mirrors enum FlangerFilter::FILTERPARAMS.
+    DELAY and FREQ collide with other filters' parameter names, so they carry a
+    FLANGER_ prefix. WET = 0 is the shared constant.
+
+const (
+	FREEZE   = 1
+	ROOMSIZE = 2
+	DAMP     = 3
+	WIDTH    = 4
+)
+    FreeverbFilter FILTERPARAM mirrors enum FreeverbFilter::FILTERPARAM (WET = 0
+    is the shared constant).
+
+const (
+	SAMPLERATE = 1
+	BITDEPTH   = 2
+)
+    LofiFilter FILTERPARAMS mirrors enum LofiFilter::FILTERPARAMS (WET = 0 is
+    the shared constant).
+
+const (
+	WAVE_SQUARE   = 0
+	WAVE_SAW      = 1
+	WAVE_SIN      = 2
+	WAVE_TRIANGLE = 3
+	WAVE_BOUNCE   = 4
+	WAVE_JAWS     = 5
+	WAVE_HUMPS    = 6
+	WAVE_FSQUARE  = 7
+	WAVE_FSAW     = 8
+)
+    WAVEFORM mirrors enum Misc::WAVEFORM (soloud_misc.h).
+
+const (
+	WHITE = iota
+	PINK
+	BROWNISH
+	BLUEISH
+)
+    NOISETYPES mirrors enum Noise::NOISETYPES.
+
+const (
+	ROBOTIZE_FREQ = 1
+	WAVE          = 2
+)
+    RobotizeFilter FILTERATTRIBUTE mirrors enum RobotizeFilter::FILTERATTRIBUTE.
+    FREQ collides with FlangerFilter::FILTERPARAMS' FREQ, so it carries a
+    ROBOTIZE_ prefix. WET = 0 is the shared constant.
+
+const (
+	SFXR_COIN = iota
+	SFXR_LASER
+	SFXR_EXPLOSION
+	SFXR_POWERUP
+	SFXR_HURT
+	SFXR_JUMP
+	SFXR_BLIP
+)
+    SFXR_PRESETS mirrors enum Sfxr::SFXR_PRESETS.
+
+const (
+	SOUND_FREQ_PAL_C64 = 985248
+	TED_SOUND_CLOCK    = 221680
+)
+    SOUND_FREQ_PAL_C64 / TED_SOUND_CLOCK mirror the sid.h #defines.
+
+const (
+	SID6581 = iota
+	SID8580
+	SID8580DB
+	SID6581R1
+)
+    SID model enum.
+
+const (
+	VIC_PAL  = 0
+	VIC_NTSC = 1
+)
+    Vic model values (enum inside class Vic).
+
+const (
+	VIC_BASS = iota
+	VIC_ALTO
+	VIC_SOPRANO
+	VIC_NOISE
+	VIC_MAX_REGS
+)
+    Vic sound register indices (enum inside class Vic).
+
+const (
+	RLP  = 0
+	RNZ  = 1
+	RNPC = 2
+	ROUT = 3
+	R1P  = 4
+	R2P  = 5
+	R3P  = 6
+	R4P  = 7
+	R5P  = 8
+	R6P  = 9
+)
+    Resonator slots.
+
+const (
+	P_A = iota
+	P_AE
+	P_E
+	P_OE
+	P_O
+	P_I
+	P_Y
+	P_U
+	P_H
+	P_V
+	P_J
+	P_S
+	P_L
+	P_R
+	P_K
+	P_T
+	P_P
+	P_N
+	P_M
+	P_NG
+)
+    Phoneme constants.
+
+const (
+	P_NEW = 12
+	P_END = -1
+	P_CLR = -2
+)
+    P_NEW aliases P_L (12); P_END/P_CLR are the stream terminators.
+
+const (
+	WAVSTREAM_WAV  = 0
+	WAVSTREAM_OGG  = 1
+	WAVSTREAM_FLAC = 2
+	WAVSTREAM_MP3  = 3
+)
+    WAVSTREAM_FILETYPE mirrors enum WAVSTREAM_FILETYPE.
+
+const AMOUNT = 1
+    WaveShaperFilter FILTERPARAMS mirrors enum WaveShaperFilter::FILTERPARAMS
+    (WET = 0 is the shared constant).
+
+const BOOST = 1
+    BOOST mirrors BassboostFilterInstance::FILTERATTRIBUTE's BOOST = 1.
+
+const MAX_THREADPOOL_TASKS = 1024
+    MAX_THREADPOOL_TASKS mirrors #define MAX_THREADPOOL_TASKS 1024.
+
+const M_PI = 3.14159265359
+    M_PI mirrors the truncated literal #define M_PI 3.14159265359 from soloud.h.
+    The C++ value is intentionally NOT full double-precision pi; keep the same
+    literal for numerical parity.
+
+const SOLOUD_QUEUE_MAX = 32
+    SOLOUD_QUEUE_MAX mirrors #define SOLOUD_QUEUE_MAX 32.
+
+const SOLOUD_VERSION = 202002
+    SOLOUD_VERSION mirrors #define SOLOUD_VERSION 202002.
+
+const WET = 0
+    WET is filter parameter 0 for every SoLoud filter: each C++
+    FILTERATTRIBUTE/FILTERPARAMS enum starts with WET = 0. The remaining
+    per-filter parameter indices are defined in their filter files; DELAY
+    (EchoFilter/FlangerFilter) and FREQ (FlangerFilter/RobotizeFilter) carry a
+    filter prefix because the names collide across those enums.
+
+
+VARIABLES
+
+var Soloud_fft_bitrev_10 = [1024]int{
+	0, 512, 256, 768, 128, 640, 384, 896, 64, 576, 320, 832, 192, 704, 448,
+	960, 32, 544, 288, 800, 160, 672, 416, 928, 96, 608, 352, 864, 224, 736,
+	480, 992, 16, 528, 272, 784, 144, 656, 400, 912, 80, 592, 336, 848, 208,
+	720, 464, 976, 48, 560, 304, 816, 176, 688, 432, 944, 112, 624, 368, 880,
+	240, 752, 496, 1008, 8, 520, 264, 776, 136, 648, 392, 904, 72, 584, 328,
+	840, 200, 712, 456, 968, 40, 552, 296, 808, 168, 680, 424, 936, 104, 616,
+	360, 872, 232, 744, 488, 1000, 24, 536, 280, 792, 152, 664, 408, 920, 88,
+	600, 344, 856, 216, 728, 472, 984, 56, 568, 312, 824, 184, 696, 440, 952,
+	120, 632, 376, 888, 248, 760, 504, 1016, 4, 516, 260, 772, 132, 644, 388,
+	900, 68, 580, 324, 836, 196, 708, 452, 964, 36, 548, 292, 804, 164, 676,
+	420, 932, 100, 612, 356, 868, 228, 740, 484, 996, 20, 532, 276, 788, 148,
+	660, 404, 916, 84, 596, 340, 852, 212, 724, 468, 980, 52, 564, 308, 820,
+	180, 692, 436, 948, 116, 628, 372, 884, 244, 756, 500, 1012, 12, 524, 268,
+	780, 140, 652, 396, 908, 76, 588, 332, 844, 204, 716, 460, 972, 44, 556,
+	300, 812, 172, 684, 428, 940, 108, 620, 364, 876, 236, 748, 492, 1004,
+	28, 540, 284, 796, 156, 668, 412, 924, 92, 604, 348, 860, 220, 732, 476,
+	988, 60, 572, 316, 828, 188, 700, 444, 956, 124, 636, 380, 892, 252, 764,
+	508, 1020, 2, 514, 258, 770, 130, 642, 386, 898, 66, 578, 322, 834, 194,
+	706, 450, 962, 34, 546, 290, 802, 162, 674, 418, 930, 98, 610, 354, 866,
+	226, 738, 482, 994, 18, 530, 274, 786, 146, 658, 402, 914, 82, 594, 338,
+	850, 210, 722, 466, 978, 50, 562, 306, 818, 178, 690, 434, 946, 114, 626,
+	370, 882, 242, 754, 498, 1010, 10, 522, 266, 778, 138, 650, 394, 906, 74,
+	586, 330, 842, 202, 714, 458, 970, 42, 554, 298, 810, 170, 682, 426, 938,
+	106, 618, 362, 874, 234, 746, 490, 1002, 26, 538, 282, 794, 154, 666, 410,
+	922, 90, 602, 346, 858, 218, 730, 474, 986, 58, 570, 314, 826, 186, 698,
+	442, 954, 122, 634, 378, 890, 250, 762, 506, 1018, 6, 518, 262, 774, 134,
+	646, 390, 902, 70, 582, 326, 838, 198, 710, 454, 966, 38, 550, 294, 806,
+	166, 678, 422, 934, 102, 614, 358, 870, 230, 742, 486, 998, 22, 534, 278,
+	790, 150, 662, 406, 918, 86, 598, 342, 854, 214, 726, 470, 982, 54, 566,
+	310, 822, 182, 694, 438, 950, 118, 630, 374, 886, 246, 758, 502, 1014,
+	14, 526, 270, 782, 142, 654, 398, 910, 78, 590, 334, 846, 206, 718, 462,
+	974, 46, 558, 302, 814, 174, 686, 430, 942, 110, 622, 366, 878, 238, 750,
+	494, 1006, 30, 542, 286, 798, 158, 670, 414, 926, 94, 606, 350, 862, 222,
+	734, 478, 990, 62, 574, 318, 830, 190, 702, 446, 958, 126, 638, 382, 894,
+	254, 766, 510, 1022, 1, 513, 257, 769, 129, 641, 385, 897, 65, 577, 321,
+	833, 193, 705, 449, 961, 33, 545, 289, 801, 161, 673, 417, 929, 97, 609,
+	353, 865, 225, 737, 481, 993, 17, 529, 273, 785, 145, 657, 401, 913, 81,
+	593, 337, 849, 209, 721, 465, 977, 49, 561, 305, 817, 177, 689, 433, 945,
+	113, 625, 369, 881, 241, 753, 497, 1009, 9, 521, 265, 777, 137, 649, 393,
+	905, 73, 585, 329, 841, 201, 713, 457, 969, 41, 553, 297, 809, 169, 681,
+	425, 937, 105, 617, 361, 873, 233, 745, 489, 1001, 25, 537, 281, 793, 153,
+	665, 409, 921, 89, 601, 345, 857, 217, 729, 473, 985, 57, 569, 313, 825,
+	185, 697, 441, 953, 121, 633, 377, 889, 249, 761, 505, 1017, 5, 517, 261,
+	773, 133, 645, 389, 901, 69, 581, 325, 837, 197, 709, 453, 965, 37, 549,
+	293, 805, 165, 677, 421, 933, 101, 613, 357, 869, 229, 741, 485, 997, 21,
+	533, 277, 789, 149, 661, 405, 917, 85, 597, 341, 853, 213, 725, 469, 981,
+	53, 565, 309, 821, 181, 693, 437, 949, 117, 629, 373, 885, 245, 757, 501,
+	1013, 13, 525, 269, 781, 141, 653, 397, 909, 77, 589, 333, 845, 205, 717,
+	461, 973, 45, 557, 301, 813, 173, 685, 429, 941, 109, 621, 365, 877, 237,
+	749, 493, 1005, 29, 541, 285, 797, 157, 669, 413, 925, 93, 605, 349, 861,
+	221, 733, 477, 989, 61, 573, 317, 829, 189, 701, 445, 957, 125, 637, 381,
+	893, 253, 765, 509, 1021, 3, 515, 259, 771, 131, 643, 387, 899, 67, 579,
+	323, 835, 195, 707, 451, 963, 35, 547, 291, 803, 163, 675, 419, 931, 99,
+	611, 355, 867, 227, 739, 483, 995, 19, 531, 275, 787, 147, 659, 403, 915,
+	83, 595, 339, 851, 211, 723, 467, 979, 51, 563, 307, 819, 179, 691, 435,
+	947, 115, 627, 371, 883, 243, 755, 499, 1011, 11, 523, 267, 779, 139, 651,
+	395, 907, 75, 587, 331, 843, 203, 715, 459, 971, 43, 555, 299, 811, 171,
+	683, 427, 939, 107, 619, 363, 875, 235, 747, 491, 1003, 27, 539, 283, 795,
+	155, 667, 411, 923, 91, 603, 347, 859, 219, 731, 475, 987, 59, 571, 315,
+	827, 187, 699, 443, 955, 123, 635, 379, 891, 251, 763, 507, 1019, 7, 519,
+	263, 775, 135, 647, 391, 903, 71, 583, 327, 839, 199, 711, 455, 967, 39,
+	551, 295, 807, 167, 679, 423, 935, 103, 615, 359, 871, 231, 743, 487, 999,
+	23, 535, 279, 791, 151, 663, 407, 919, 87, 599, 343, 855, 215, 727, 471,
+	983, 55, 567, 311, 823, 183, 695, 439, 951, 119, 631, 375, 887, 247, 759,
+	503, 1015, 15, 527, 271, 783, 143, 655, 399, 911, 79, 591, 335, 847, 207,
+	719, 463, 975, 47, 559, 303, 815, 175, 687, 431, 943, 111, 623, 367, 879,
+	239, 751, 495, 1007, 31, 543, 287, 799, 159, 671, 415, 927, 95, 607, 351,
+	863, 223, 735, 479, 991, 63, 575, 319, 831, 191, 703, 447, 959, 127, 639,
+	383, 895, 255, 767, 511, 1023}
+var Soloud_fft_bitrev_8 = [256]int{
+	0, 128, 64, 192, 32, 160, 96, 224, 16, 144, 80, 208, 48, 176, 112, 240,
+	8, 136, 72, 200, 40, 168, 104, 232, 24, 152, 88, 216, 56, 184, 120, 248,
+	4, 132, 68, 196, 36, 164, 100, 228, 20, 148, 84, 212, 52, 180, 116, 244,
+	12, 140, 76, 204, 44, 172, 108, 236, 28, 156, 92, 220, 60, 188, 124, 252,
+	2, 130, 66, 194, 34, 162, 98, 226, 18, 146, 82, 210, 50, 178, 114, 242,
+	10, 138, 74, 202, 42, 170, 106, 234, 26, 154, 90, 218, 58, 186, 122, 250,
+	6, 134, 70, 198, 38, 166, 102, 230, 22, 150, 86, 214, 54, 182, 118, 246,
+	14, 142, 78, 206, 46, 174, 110, 238, 30, 158, 94, 222, 62, 190, 126, 254,
+	1, 129, 65, 193, 33, 161, 97, 225, 17, 145, 81, 209, 49, 177, 113, 241,
+	9, 137, 73, 201, 41, 169, 105, 233, 25, 153, 89, 217, 57, 185, 121, 249,
+	5, 133, 69, 197, 37, 165, 101, 229, 21, 149, 85, 213, 53, 181, 117, 245,
+	13, 141, 77, 205, 45, 173, 109, 237, 29, 157, 93, 221, 61, 189, 125, 253,
+	3, 131, 67, 195, 35, 163, 99, 227, 19, 147, 83, 211, 51, 179, 115, 243,
+	11, 139, 75, 203, 43, 171, 107, 235, 27, 155, 91, 219, 59, 187, 123, 251,
+	7, 135, 71, 199, 39, 167, 103, 231, 23, 151, 87, 215, 55, 183, 119, 247,
+	15, 143, 79, 207, 47, 175, 111, 239, 31, 159, 95, 223, 63, 191, 127, 255,
+}
+var Soloud_fft_trig_10 = [508]float32{
+	1.000000000000000000, 0.923879504203796390, 0.707106769084930420,
+	0.382683396339416500, 1.000000000000000000, 0.980785250663757320,
+	0.923879504203796390, 0.831469595432281490, 0.707106769084930420,
+	0.555570185184478760, 0.382683396339416500, 0.195090278983116150,
+	1.000000000000000000, 0.995184719562530520, 0.980785250663757320,
+	0.956940352916717530, 0.923879504203796390, 0.881921231746673580,
+	0.831469595432281490, 0.773010432720184330, 0.707106769084930420,
+	0.634393274784088130, 0.555570185184478760, 0.471396714448928830,
+	0.382683396339416500, 0.290284633636474610, 0.195090278983116150,
+	0.098017096519470215, 1.000000000000000000, 0.998795449733734130,
+	0.995184719562530520, 0.989176511764526370, 0.980785250663757320,
+	0.970031261444091800, 0.956940352916717530, 0.941544055938720700,
+	0.923879504203796390, 0.903989315032958980, 0.881921231746673580,
+	0.857728600502014160, 0.831469595432281490, 0.803207516670227050,
+	0.773010432720184330, 0.740951120853424070, 0.707106769084930420,
+	0.671558916568756100, 0.634393274784088130, 0.595699310302734380,
+	0.555570185184478760, 0.514102697372436520, 0.471396714448928830,
+	0.427555054426193240, 0.382683396339416500, 0.336889833211898800,
+	0.290284633636474610, 0.242980137467384340, 0.195090278983116150,
+	0.146730437874794010, 0.098017096519470215, 0.049067631363868713,
+	1.000000000000000000, 0.999698817729949950, 0.998795449733734130,
+	0.997290432453155520, 0.995184719562530520, 0.992479562759399410,
+	0.989176511764526370, 0.985277652740478520, 0.980785250663757320,
+	0.975702106952667240, 0.970031261444091800, 0.963776051998138430,
+	0.956940352916717530, 0.949528157711029050, 0.941544055938720700,
+	0.932992815971374510, 0.923879504203796390, 0.914209723472595210,
+	0.903989315032958980, 0.893224298954010010, 0.881921231746673580,
+	0.870086967945098880, 0.857728600502014160, 0.844853579998016360,
+	0.831469595432281490, 0.817584812641143800, 0.803207516670227050,
+	0.788346409797668460, 0.773010432720184330, 0.757208824157714840,
+	0.740951120853424070, 0.724247097969055180, 0.707106769084930420,
+	0.689540505409240720, 0.671558916568756100, 0.653172850608825680,
+	0.634393274784088130, 0.615231573581695560, 0.595699310302734380,
+	0.575808167457580570, 0.555570185184478760, 0.534997582435607910,
+	0.514102697372436520, 0.492898166179656980, 0.471396714448928830,
+	0.449611306190490720, 0.427555054426193240, 0.405241280794143680,
+	0.382683396339416500, 0.359894990921020510, 0.336889833211898800,
+	0.313681721687316890, 0.290284633636474610, 0.266712725162506100,
+	0.242980137467384340, 0.219101205468177800, 0.195090278983116150,
+	0.170961856842041020, 0.146730437874794010, 0.122410632669925690,
+	0.098017096519470215, 0.073564521968364716, 0.049067631363868713,
+	0.024541186168789864, 1.000000000000000000, 0.999924719333648680,
+	0.999698817729949950, 0.999322354793548580, 0.998795449733734130,
+	0.998118102550506590, 0.997290432453155520, 0.996312618255615230,
+	0.995184719562530520, 0.993906974792480470, 0.992479562759399410,
+	0.990902662277221680, 0.989176511764526370, 0.987301409244537350,
+	0.985277652740478520, 0.983105480670928960, 0.980785250663757320,
+	0.978317379951477050, 0.975702106952667240, 0.972939968109130860,
+	0.970031261444091800, 0.966976463794708250, 0.963776051998138430,
+	0.960430502891540530, 0.956940352916717530, 0.953306019306182860,
+	0.949528157711029050, 0.945607304573059080, 0.941544055938720700,
+	0.937339007854461670, 0.932992815971374510, 0.928506076335906980,
+	0.923879504203796390, 0.919113874435424800, 0.914209723472595210,
+	0.909168004989624020, 0.903989315032958980, 0.898674488067626950,
+	0.893224298954010010, 0.887639641761779790, 0.881921231746673580,
+	0.876070082187652590, 0.870086967945098880, 0.863972842693328860,
+	0.857728600502014160, 0.851355195045471190, 0.844853579998016360,
+	0.838224709033966060, 0.831469595432281490, 0.824589312076568600,
+	0.817584812641143800, 0.810457170009613040, 0.803207516670227050,
+	0.795836865901947020, 0.788346409797668460, 0.780737221240997310,
+	0.773010432720184330, 0.765167236328125000, 0.757208824157714840,
+	0.749136388301849370, 0.740951120853424070, 0.732654273509979250,
+	0.724247097969055180, 0.715730786323547360, 0.707106769084930420,
+	0.698376238346099850, 0.689540505409240720, 0.680601000785827640,
+	0.671558916568756100, 0.662415742874145510, 0.653172850608825680,
+	0.643831551074981690, 0.634393274784088130, 0.624859452247619630,
+	0.615231573581695560, 0.605511009693145750, 0.595699310302734380,
+	0.585797846317291260, 0.575808167457580570, 0.565731763839721680,
+	0.555570185184478760, 0.545324981212615970, 0.534997582435607910,
+	0.524589657783508300, 0.514102697372436520, 0.503538370132446290,
+	0.492898166179656980, 0.482183754444122310, 0.471396714448928830,
+	0.460538685321807860, 0.449611306190490720, 0.438616216182708740,
+	0.427555054426193240, 0.416429519653320310, 0.405241280794143680,
+	0.393992006778717040, 0.382683396339416500, 0.371317178010940550,
+	0.359894990921020510, 0.348418653011322020, 0.336889833211898800,
+	0.325310260057449340, 0.313681721687316890, 0.302005916833877560,
+	0.290284633636474610, 0.278519660234451290, 0.266712725162506100,
+	0.254865616559982300, 0.242980137467384340, 0.231058076024055480,
+	0.219101205468177800, 0.207111343741416930, 0.195090278983116150,
+	0.183039844036102290, 0.170961856842041020, 0.158858105540275570,
+	0.146730437874794010, 0.134580671787261960, 0.122410632669925690,
+	0.110222168266773220, 0.098017096519470215, 0.085797272622585297,
+	0.073564521968364716, 0.061320696026086807, 0.049067631363868713,
+	0.036807179450988770, 0.024541186168789864, 0.012271494604647160,
+	1.000000000000000000, 0.999981164932250980, 0.999924719333648680,
+	0.999830603599548340, 0.999698817729949950, 0.999529421329498290,
+	0.999322354793548580, 0.999077737331390380, 0.998795449733734130,
+	0.998475551605224610, 0.998118102550506590, 0.997723042964935300,
+	0.997290432453155520, 0.996820271015167240, 0.996312618255615230,
+	0.995767414569854740, 0.995184719562530520, 0.994564592838287350,
+	0.993906974792480470, 0.993211925029754640, 0.992479562759399410,
+	0.991709768772125240, 0.990902662277221680, 0.990058183670043950,
+	0.989176511764526370, 0.988257586956024170, 0.987301409244537350,
+	0.986308097839355470, 0.985277652740478520, 0.984210073947906490,
+	0.983105480670928960, 0.981963872909545900, 0.980785250663757320,
+	0.979569792747497560, 0.978317379951477050, 0.977028131484985350,
+	0.975702106952667240, 0.974339365959167480, 0.972939968109130860,
+	0.971503913402557370, 0.970031261444091800, 0.968522071838378910,
+	0.966976463794708250, 0.965394437313079830, 0.963776051998138430,
+	0.962121427059173580, 0.960430502891540530, 0.958703458309173580,
+	0.956940352916717530, 0.955141186714172360, 0.953306019306182860,
+	0.951435029506683350, 0.949528157711029050, 0.947585582733154300,
+	0.945607304573059080, 0.943593442440032960, 0.941544055938720700,
+	0.939459204673767090, 0.937339007854461670, 0.935183525085449220,
+	0.932992815971374510, 0.930766940116882320, 0.928506076335906980,
+	0.926210224628448490, 0.923879504203796390, 0.921514034271240230,
+	0.919113874435424800, 0.916679084300994870, 0.914209723472595210,
+	0.911706030368804930, 0.909168004989624020, 0.906595706939697270,
+	0.903989315032958980, 0.901348829269409180, 0.898674488067626950,
+	0.895966231822967530, 0.893224298954010010, 0.890448689460754390,
+	0.887639641761779790, 0.884797096252441410, 0.881921231746673580,
+	0.879012227058410640, 0.876070082187652590, 0.873094975948333740,
+	0.870086967945098880, 0.867046236991882320, 0.863972842693328860,
+	0.860866904258728030, 0.857728600502014160, 0.854557991027832030,
+	0.851355195045471190, 0.848120331764221190, 0.844853579998016360,
+	0.841554939746856690, 0.838224709033966060, 0.834862887859344480,
+	0.831469595432281490, 0.828045010566711430, 0.824589312076568600,
+	0.821102499961853030, 0.817584812641143800, 0.814036309719085690,
+	0.810457170009613040, 0.806847572326660160, 0.803207516670227050,
+	0.799537241458892820, 0.795836865901947020, 0.792106568813323970,
+	0.788346409797668460, 0.784556567668914790, 0.780737221240997310,
+	0.776888430118560790, 0.773010432720184330, 0.769103348255157470,
+	0.765167236328125000, 0.761202394962310790, 0.757208824157714840,
+	0.753186762332916260, 0.749136388301849370, 0.745057761669158940,
+	0.740951120853424070, 0.736816525459289550, 0.732654273509979250,
+	0.728464365005493160, 0.724247097969055180, 0.720002472400665280,
+	0.715730786323547360, 0.711432158946990970, 0.707106769084930420,
+	0.702754735946655270, 0.698376238346099850, 0.693971455097198490,
+	0.689540505409240720, 0.685083627700805660, 0.680601000785827640,
+	0.676092684268951420, 0.671558916568756100, 0.666999876499176030,
+	0.662415742874145510, 0.657806694507598880, 0.653172850608825680,
+	0.648514389991760250, 0.643831551074981690, 0.639124453067779540,
+	0.634393274784088130, 0.629638195037841800, 0.624859452247619630,
+	0.620057165622711180, 0.615231573581695560, 0.610382795333862300,
+	0.605511009693145750, 0.600616455078125000, 0.595699310302734380,
+	0.590759694576263430, 0.585797846317291260, 0.580813944339752200,
+	0.575808167457580570, 0.570780694484710690, 0.565731763839721680,
+	0.560661554336547850, 0.555570185184478760, 0.550457954406738280,
+	0.545324981212615970, 0.540171444416046140, 0.534997582435607910,
+	0.529803574085235600, 0.524589657783508300, 0.519355952739715580,
+	0.514102697372436520, 0.508830130100250240, 0.503538370132446290,
+	0.498227655887603760, 0.492898166179656980, 0.487550139427185060,
+	0.482183754444122310, 0.476799190044403080, 0.471396714448928830,
+	0.465976476669311520, 0.460538685321807860, 0.455083549022674560,
+	0.449611306190490720, 0.444122105836868290, 0.438616216182708740,
+	0.433093786239624020, 0.427555054426193240, 0.422000229358673100,
+	0.416429519653320310, 0.410843133926391600, 0.405241280794143680,
+	0.399624168872833250, 0.393992006778717040, 0.388345003128051760,
+	0.382683396339416500, 0.377007365226745610, 0.371317178010940550,
+	0.365612953901290890, 0.359894990921020510, 0.354163497686386110,
+	0.348418653011322020, 0.342660695314407350, 0.336889833211898800,
+	0.331106275320053100, 0.325310260057449340, 0.319501996040344240,
+	0.313681721687316890, 0.307849615812301640, 0.302005916833877560,
+	0.296150863170623780, 0.290284633636474610, 0.284407496452331540,
+	0.278519660234451290, 0.272621333599090580, 0.266712725162506100,
+	0.260794073343276980, 0.254865616559982300, 0.248927563428878780,
+	0.242980137467384340, 0.237023577094078060, 0.231058076024055480,
+	0.225083872675895690, 0.219101205468177800, 0.213110283017158510,
+	0.207111343741416930, 0.201104596257209780, 0.195090278983116150,
+	0.189068630337715150, 0.183039844036102290, 0.177004188299179080,
+	0.170961856842041020, 0.164913088083267210, 0.158858105540275570,
+	0.152797147631645200, 0.146730437874794010, 0.140658199787139890,
+	0.134580671787261960, 0.128498077392578130, 0.122410632669925690,
+	0.116318590939044950, 0.110222168266773220, 0.104121595621109010,
+	0.098017096519470215, 0.091908916831016541, 0.085797272622585297,
+	0.079682394862174988, 0.073564521968364716, 0.067443877458572388,
+	0.061320696026086807, 0.055195201188325882, 0.049067631363868713,
+	0.042938213795423508, 0.036807179450988770, 0.030674761161208153,
+	0.024541186168789864, 0.018406687304377556, 0.012271494604647160,
+	0.006135840900242329,
+}
+var Soloud_fft_trig_8 = [124]float32{
+	1.000000000000000000, 0.923879504203796390, 0.707106769084930420,
+	0.382683396339416500, 1.000000000000000000, 0.980785250663757320,
+	0.923879504203796390, 0.831469595432281490, 0.707106769084930420,
+	0.555570185184478760, 0.382683396339416500, 0.195090278983116150,
+	1.000000000000000000, 0.995184719562530520, 0.980785250663757320,
+	0.956940352916717530, 0.923879504203796390, 0.881921231746673580,
+	0.831469595432281490, 0.773010432720184330, 0.707106769084930420,
+	0.634393274784088130, 0.555570185184478760, 0.471396714448928830,
+	0.382683396339416500, 0.290284633636474610, 0.195090278983116150,
+	0.098017096519470215, 1.000000000000000000, 0.998795449733734130,
+	0.995184719562530520, 0.989176511764526370, 0.980785250663757320,
+	0.970031261444091800, 0.956940352916717530, 0.941544055938720700,
+	0.923879504203796390, 0.903989315032958980, 0.881921231746673580,
+	0.857728600502014160, 0.831469595432281490, 0.803207516670227050,
+	0.773010432720184330, 0.740951120853424070, 0.707106769084930420,
+	0.671558916568756100, 0.634393274784088130, 0.595699310302734380,
+	0.555570185184478760, 0.514102697372436520, 0.471396714448928830,
+	0.427555054426193240, 0.382683396339416500, 0.336889833211898800,
+	0.290284633636474610, 0.242980137467384340, 0.195090278983116150,
+	0.146730437874794010, 0.098017096519470215, 0.049067631363868713,
+	1.000000000000000000, 0.999698817729949950, 0.998795449733734130,
+	0.997290432453155520, 0.995184719562530520, 0.992479562759399410,
+	0.989176511764526370, 0.985277652740478520, 0.980785250663757320,
+	0.975702106952667240, 0.970031261444091800, 0.963776051998138430,
+	0.956940352916717530, 0.949528157711029050, 0.941544055938720700,
+	0.932992815971374510, 0.923879504203796390, 0.914209723472595210,
+	0.903989315032958980, 0.893224298954010010, 0.881921231746673580,
+	0.870086967945098880, 0.857728600502014160, 0.844853579998016360,
+	0.831469595432281490, 0.817584812641143800, 0.803207516670227050,
+	0.788346409797668460, 0.773010432720184330, 0.757208824157714840,
+	0.740951120853424070, 0.724247097969055180, 0.707106769084930420,
+	0.689540505409240720, 0.671558916568756100, 0.653172850608825680,
+	0.634393274784088130, 0.615231573581695560, 0.595699310302734380,
+	0.575808167457580570, 0.555570185184478760, 0.534997582435607910,
+	0.514102697372436520, 0.492898166179656980, 0.471396714448928830,
+	0.449611306190490720, 0.427555054426193240, 0.405241280794143680,
+	0.382683396339416500, 0.359894990921020510, 0.336889833211898800,
+	0.313681721687316890, 0.290284633636474610, 0.266712725162506100,
+	0.242980137467384340, 0.219101205468177800, 0.195090278983116150,
+	0.170961856842041020, 0.146730437874794010, 0.122410632669925690,
+	0.098017096519470215, 0.073564521968364716, 0.049067631363868713,
+	0.024541186168789864,
+}
+var FFT fftNamespace
+    FFT is the SoLoud::FFT namespace (include/soloud_fft.h).
+
+
+FUNCTIONS
+
+func DeinterlaceSamplesFloat(aSourceBuffer []float32, aDestBuffer []float32, aSamples uint, aChannels uint)
+    DeinterlaceSamplesFloat mirrors deinterlace_samples_float
+    (soloud_internal.h): deinterlace samples in a buffer. From 12121212 to
+    11112222. Note the C++ `aSourceBuffer[i + j]` indexing quirk — kept 1:1
+    (deinterlace is not on the mixer path; it is part of the public internal
+    API).
+
+func DestroyMutex(aHandle MutexHandle)
+    DestroyMutex mirrors Thread::destroyMutex(void *aHandle). CRITICAL_SECTION
+    deletion is a GC no-op in Go; the nil check of the C++ code is kept.
+
+func GenerateWaveform(aWaveform int, p float32) float32
+    GenerateWaveform mirrors Misc::generateWaveform(int aWaveform, float p).
+    Each case reproduces the C++ implicit float/double promotions: sin() takes
+    a double argument and returns double, with explicit (float) casts where the
+    C++ code has them.
+
+func GetErrorString(aErrorCode Result) string
+    GetErrorString translates an error number to a string, matching
+    Soloud::getErrorString in src/core/soloud.cpp. The C++ method carries
+    no instance state; when the Soloud type is introduced (Phase 3), its
+    GetErrorString method will delegate here.
+
+func GetTimeMillis() int
+    GetTimeMillis mirrors Thread::getTimeMillis() (GetTickCount /
+    CLOCK_REALTIME). The C++ return type is int (32-bit wrap after ~24.9 days);
+    keep the same 32-bit truncation.
+
+func InterlaceSamplesFloat(aSourceBuffer []float32, aDestBuffer []float32, aSamples uint, aChannels uint)
+    InterlaceSamplesFloat mirrors interlace_samples_float (soloud_internal.h):
+    interlace samples in a buffer. From 11112222 to 12121212.
+
+func InterlaceSamplesS16(aSourceBuffer []float32, aDestBuffer []int16, aSamples uint, aChannels uint)
+    InterlaceSamplesS16 mirrors interlace_samples_s16 (soloud_internal.h):
+    convert to 16-bit and interlace samples in a buffer. From 11112222 to
+    12121212. The `#if 0` SSE mono/stereo variants are not ported (plan Â§3.7).
+
+func LockMutex(aHandle MutexHandle)
+    LockMutex mirrors Thread::lockMutex(void *aHandle).
+
+func Read16(f File) uint32
+    Read16 mirrors File::read16(): reads two bytes into an unsigned short.
+    The C++ code reads raw memory on the reference x86 build, i.e. native
+    little-endian order; keep little-endian for parity.
+
+func Read32(f File) uint32
+    Read32 mirrors File::read32(): reads four bytes into an unsigned int
+    (little-endian on the reference x86 build).
+
+func Read8(f File) uint32
+    Read8 mirrors File::read8(): reads one byte, returning 0 on EOF. The C++
+    code reads into an unsigned char, so the result is 0..255.
+
+func RegisterBackend(aBackend uint, aInit backendInitFunc, aAutoCapable bool, aDefaultBufferSize uint, aDefaultSamplerate ...uint)
+    RegisterBackend installs a backend init function under a BACKENDS id.
+    Exported so that the backend package(s) of Phases 11-13 can register device
+    backends; null and nosound are pre-registered in this package's init and are
+    always compiled in (plan Â§3.12).
+
+func Release(aThreadHandle ThreadHandle)
+    Release mirrors Thread::release(ThreadHandle) (CloseHandle + delete).
+    The goroutine resource itself is GC-managed; nothing to free.
+
+func Sleep(aMSec int)
+    Sleep mirrors Thread::sleep(int aMSec) (Sleep/nanosleep).
+
+func UnlockMutex(aHandle MutexHandle)
+    UnlockMutex mirrors Thread::unlockMutex(void *aHandle).
+
+func Wait(aThreadHandle ThreadHandle)
+    Wait mirrors Thread::wait(ThreadHandle) (WaitForSingleObject INFINITE /
+    pthread_join).
+
+
+TYPES
+
+type AlignedFloatBuffer struct {
+	// Has unexported fields.
+}
+    AlignedFloatBuffer mirrors class AlignedFloatBuffer (soloud.h, implemented
+    in soloud.cpp): a buffer allocated with 16-byte alignment to support
+    vectorized operations. Go slices are always suitably aligned for float32
+    math, so no manual alignment is needed; the type and method names are kept
+    for 1:1 call sites (plan Â§3.7: scalar paths only, SIMD skipped).
+
+func (b *AlignedFloatBuffer) Clear()
+    Clear mirrors AlignedFloatBuffer::clear(): clear data to zero.
+
+func (b *AlignedFloatBuffer) Init(aFloats uint) Result
+    Init mirrors AlignedFloatBuffer::init(unsigned int aFloats): allocate and
+    align the buffer.
+
+type AudioAttenuator interface {
+	Attenuate(aDistance float32, aMinDistance float32, aMaxDistance float32, aRolloffFactor float32) float32
+}
+    AudioAttenuator mirrors class SoLoud::AudioAttenuator.
+
+type AudioCollider interface {
+	Collide(aSoloud *Soloud, aAudioInstance3dData *AudioSourceInstance3dData, aUserData int) float32
+}
+    AudioCollider mirrors class SoLoud::AudioCollider: calculate volume
+    multiplier. Assumed to return a value between 0 and 1.
+
+type AudioSource struct {
+	// Has unexported fields.
+}
+    AudioSource mirrors class SoLoud::AudioSource: base class for audio sources.
+
+func NewAudioSource() *AudioSource
+    NewAudioSource mirrors AudioSource's ctor. The C++ dtor calls stop(); Go has
+    no destructors, so that side effect is not ported (call AudioSource.Stop
+    explicitly if needed — lands with Phase 4 voice management, which provides
+    Soloud::stopAudioSource).
+
+func (a *AudioSource) CreateInstance() *AudioSourceInstance
+    CreateInstance mirrors virtual AudioSource::createInstance() = 0: create
+    an instance from the audio source. Called from within the Soloud class.
+    Dispatches to the concrete source's implementation.
+
+func (a *AudioSource) GetLoopPoint() float64
+    GetLoopPoint mirrors AudioSource::getLoopPoint: get current loop point
+    value.
+
+func (a *AudioSource) Set3dAttenuation(aAttenuationModel uint, aAttenuationRolloffFactor float32)
+    Set3dAttenuation mirrors AudioSource::set3dAttenuation: set attenuation
+    model and rolloff factor for 3d audio source.
+
+func (a *AudioSource) Set3dAttenuator(aAttenuator AudioAttenuator)
+    Set3dAttenuator mirrors AudioSource::set3dAttenuator: set a custom
+    attenuator. Set to nil to disable.
+
+func (a *AudioSource) Set3dCollider(aCollider AudioCollider, aUserData ...int)
+    Set3dCollider mirrors AudioSource::set3dCollider: set a custom 3d audio
+    collider. Set to nil to disable. The C++ aUserData parameter defaults to 0,
+    so it is variadic here; call sites with the default simply omit it.
+
+func (a *AudioSource) Set3dDistanceDelay(aDistanceDelay bool)
+    Set3dDistanceDelay mirrors AudioSource::set3dDistanceDelay: enable delaying
+    the start of the sound based on the distance.
+
+func (a *AudioSource) Set3dDopplerFactor(aDopplerFactor float32)
+    Set3dDopplerFactor mirrors AudioSource::set3dDopplerFactor: set doppler
+    factor to reduce or enhance doppler effect, default = 1.0.
+
+func (a *AudioSource) Set3dListenerRelative(aListenerRelative bool)
+    Set3dListenerRelative mirrors AudioSource::set3dListenerRelative: set the
+    coordinates for this audio source to be relative to listener's coordinates.
+
+func (a *AudioSource) Set3dMinMaxDistance(aMinDistance float32, aMaxDistance float32)
+    Set3dMinMaxDistance mirrors AudioSource::set3dMinMaxDistance: set the
+    minimum and maximum distances for 3d audio source (closer to min distance =
+    max vol).
+
+func (a *AudioSource) SetFilter(aFilterId uint, aFilter Filter)
+    SetFilter mirrors virtual AudioSource::setFilter: set filter. Set to nil
+    to clear the filter. (No AudioSource subclass overrides setFilter in the
+    20200207 snapshot, so it is a plain method; revisit if one appears.)
+
+func (a *AudioSource) SetInaudibleBehavior(aMustTick bool, aKill bool)
+    SetInaudibleBehavior mirrors AudioSource::setInaudibleBehavior: set behavior
+    for inaudible sounds.
+
+func (a *AudioSource) SetLoopPoint(aLoopPoint float64)
+    SetLoopPoint mirrors AudioSource::setLoopPoint: set time to jump to when
+    looping.
+
+func (a *AudioSource) SetLooping(aLoop bool)
+    SetLooping mirrors AudioSource::setLooping: set the looping of the instances
+    created from this audio source.
+
+func (a *AudioSource) SetSingleInstance(aSingleInstance bool)
+    SetSingleInstance mirrors AudioSource::setSingleInstance: set whether only
+    one instance of this sound should ever be playing at the same time.
+
+func (a *AudioSource) SetVolume(aVolume float32)
+    SetVolume mirrors AudioSource::setVolume: set default volume for instances.
+
+func (a *AudioSource) Stop()
+    Stop mirrors AudioSource::stop: stop all instances of this audio source.
+    No-op when the source has never been played through a Soloud (the C++ checks
+    mSoloud != NULL inside Soloud::stopAudioSource).
+
+type AudioSourceInstance struct {
+	// Has unexported fields.
+}
+    AudioSourceInstance mirrors class SoLoud::AudioSourceInstance: base class
+    for audio instances.
+
+func NewAudioSourceInstance() *AudioSourceInstance
+    NewAudioSourceInstance mirrors AudioSourceInstance's ctor. Note that the C++
+    dtor's delete of the mFilter instances is a GC no-op here.
+
+func (i *AudioSourceInstance) GetAudio(aBuffer []float32, aSamplesToRead uint, aBufferSize uint) uint
+    GetAudio mirrors virtual AudioSourceInstance::getAudio: get N samples from
+    the stream to the buffer. Report samples written. Dispatches to the concrete
+    instance's implementation; panics if none was installed (pure virtual in
+    C++).
+
+func (i *AudioSourceInstance) GetInfo(aInfoKey uint) float32
+    GetInfo mirrors virtual AudioSourceInstance::getInfo: get information.
+    Returns 0 by default.
+
+func (i *AudioSourceInstance) HasEnded() bool
+    HasEnded mirrors virtual AudioSourceInstance::hasEnded: has the stream
+    ended? Dispatches to the concrete instance's implementation; panics if none
+    was installed (pure virtual in C++).
+
+func (i *AudioSourceInstance) Init(aSource *AudioSource, aPlayIndex int)
+    Init mirrors AudioSourceInstance::init(AudioSource &aSource, int
+    aPlayIndex): initialize instance. Mostly internal use.
+
+func (i *AudioSourceInstance) Rewind() Result
+    Rewind mirrors virtual AudioSourceInstance::rewind: rewind stream. The base
+    implementation returns NOT_IMPLEMENTED, meaning it can't rewind.
+
+func (i *AudioSourceInstance) Seek(aSeconds float64, aScratch []float32, aScratchSize uint) Result
+    Seek mirrors virtual AudioSourceInstance::seek: seek to certain place in
+    the stream. The base implementation is a generic "tape" seek (and slow).
+    Dispatches through vSeek when overridden.
+
+type AudioSourceInstance3dData struct {
+	// Has unexported fields.
+}
+    AudioSourceInstance3dData mirrors class SoLoud::AudioSourceInstance3dData.
+
+func NewAudioSourceInstance3dData() *AudioSourceInstance3dData
+    NewAudioSourceInstance3dData mirrors AudioSourceInstance3dData's ctor.
+
+func (d *AudioSourceInstance3dData) Init(aSource *AudioSource)
+    Init mirrors AudioSourceInstance3dData::init(AudioSource &): set settings
+    from audiosource.
+
+type BQRStateData struct {
+	// Has unexported fields.
+}
+    BQRStateData mirrors struct SoLoud::BQRStateData.
+
+type BassboostFilter struct {
+	FFTFilter
+
+	// Has unexported fields.
+}
+    BassboostFilter mirrors class SoLoud::BassboostFilter (extends FFTFilter).
+
+func NewBassboostFilter() *BassboostFilter
+    NewBassboostFilter mirrors BassboostFilter::BassboostFilter().
+
+func (b *BassboostFilter) CreateInstance() *FilterInstance
+    CreateInstance mirrors BassboostFilter::createInstance.
+
+func (b *BassboostFilter) GetParamCount() int
+    GetParamCount mirrors BassboostFilter::getParamCount.
+
+func (b *BassboostFilter) GetParamMax(aParamIndex uint) float32
+    GetParamMax mirrors BassboostFilter::getParamMax.
+
+func (b *BassboostFilter) GetParamMin(aParamIndex uint) float32
+    GetParamMin mirrors BassboostFilter::getParamMin.
+
+func (b *BassboostFilter) GetParamName(aParamIndex uint) string
+    GetParamName mirrors BassboostFilter::getParamName.
+
+func (b *BassboostFilter) GetParamType(aParamIndex uint) uint
+    GetParamType mirrors BassboostFilter::getParamType.
+
+func (b *BassboostFilter) SetParams(aBoost float32) Result
+    SetParams mirrors BassboostFilter::setParams(float aBoost).
+
+type BassboostFilterInstance struct {
+	FFTFilterInstance
+
+	// Has unexported fields.
+}
+    BassboostFilterInstance mirrors class SoLoud::BassboostFilterInstance
+    (extends FFTFilterInstance).
+
+    FILTERATTRIBUTE: WET = 0 (shared constant), BOOST = 1.
+
+func NewBassboostFilterInstance(aParent *BassboostFilter) *BassboostFilterInstance
+    NewBassboostFilterInstance mirrors
+    BassboostFilterInstance::BassboostFilterInstance(BassboostFilter *aParent).
+
+type BiquadResonantFilter struct {
+	FilterBase
+
+	// Has unexported fields.
+}
+    BiquadResonantFilter mirrors class SoLoud::BiquadResonantFilter.
+
+func NewBiquadResonantFilter() *BiquadResonantFilter
+    NewBiquadResonantFilter mirrors BiquadResonantFilter::BiquadResonantFilter()
+    (which calls setParams(LOWPASS, 1000, 2); the result is discarded in C++).
+
+func (b *BiquadResonantFilter) CreateInstance() *FilterInstance
+    CreateInstance mirrors BiquadResonantFilter::createInstance.
+
+func (b *BiquadResonantFilter) GetParamCount() int
+    GetParamCount mirrors BiquadResonantFilter::getParamCount.
+
+func (b *BiquadResonantFilter) GetParamMax(aParamIndex uint) float32
+    GetParamMax mirrors BiquadResonantFilter::getParamMax.
+
+func (b *BiquadResonantFilter) GetParamMin(aParamIndex uint) float32
+    GetParamMin mirrors BiquadResonantFilter::getParamMin.
+
+func (b *BiquadResonantFilter) GetParamName(aParamIndex uint) string
+    GetParamName mirrors BiquadResonantFilter::getParamName. The C++ returns
+    NULL for aParamIndex > 3; the Go mapping for NULL is "".
+
+func (b *BiquadResonantFilter) GetParamType(aParamIndex uint) uint
+    GetParamType mirrors BiquadResonantFilter::getParamType.
+
+func (b *BiquadResonantFilter) SetParams(aType int, aFrequency float32, aResonance float32) Result
+    SetParams mirrors BiquadResonantFilter::setParams(int aType, float
+    aFrequency, float aResonance).
+
+type BiquadResonantFilterInstance struct {
+	FilterInstance
+
+	// Has unexported fields.
+}
+    BiquadResonantFilterInstance mirrors class
+    SoLoud::BiquadResonantFilterInstance.
+
+func NewBiquadResonantFilterInstance(aParent *BiquadResonantFilter) *BiquadResonantFilterInstance
+    NewBiquadResonantFilterInstance mirrors
+    BiquadResonantFilterInstance::BiquadResonantFilterInstance(
+    BiquadResonantFilter *aParent).
+
+type Bus struct {
+	AudioSource
+
+	// Has unexported fields.
+}
+    Bus mirrors class SoLoud::Bus.
+
+func NewBus() *Bus
+    NewBus mirrors Bus::Bus().
+
+func (b *Bus) AnnexSound(aVoiceHandle Handle)
+    AnnexSound mirrors Bus::annexSound(handle aVoiceHandle): move a live sound
+    to this bus. (FOR_ALL_VOICES_PRE_EXT/POST_EXT use the AudioSource's mSoloud
+    member; identical behavior to forAllVoices_internal.)
+
+func (b *Bus) CalcFFT() []float32
+    CalcFFT mirrors Bus::calcFFT(): calculate and get 256 floats of FFT data for
+    visualization. Visualization has to be enabled before use.
+
+func (b *Bus) GetActiveVoiceCount() uint
+    GetActiveVoiceCount mirrors Bus::getActiveVoiceCount(): get number of
+    immediate child voices to this bus.
+
+func (b *Bus) GetApproximateVolume(aChannel uint) float32
+    GetApproximateVolume mirrors Bus::getApproximateVolume(unsigned int
+    aChannel): get approximate volume for output channel for visualization.
+    Visualization has to be enabled before use.
+
+func (b *Bus) GetWave() []float32
+    GetWave mirrors Bus::getWave(): get 256 floats of wave data for
+    visualization. Visualization has to be enabled before use.
+
+func (b *Bus) Play(aSound *AudioSource, aVolume float32, aPan float32, aPaused bool) Handle
+    Play mirrors Bus::play(AudioSource &aSound, float aVolume = 1.0f, float
+    aPan = 0.0f, bool aPaused = 0): play sound through the bus. The C++ default
+    arguments must be passed explicitly.
+
+func (b *Bus) Play3d(aSound *AudioSource, aPosX float32, aPosY float32, aPosZ float32,
+	aVelX float32, aVelY float32, aVelZ float32, aVolume float32, aPaused bool) Handle
+    Play3d mirrors Bus::play3d(AudioSource &aSound, float aPosX, float aPosY,
+    float aPosZ, float aVelX = 0.0f, float aVelY = 0.0f, float aVelZ = 0.0f,
+    float aVolume = 1.0f, bool aPaused = 0): start playing a 3d audio source
+    through the bus.
+
+func (b *Bus) Play3dClocked(aSoundTime float64, aSound *AudioSource, aPosX float32, aPosY float32, aPosZ float32,
+	aVelX float32, aVelY float32, aVelZ float32, aVolume float32) Handle
+    Play3dClocked mirrors Bus::play3dClocked(time aSoundTime, AudioSource
+    &aSound, float aPosX, float aPosY, float aPosZ, float aVelX = 0.0f, float
+    aVelY = 0.0f, float aVelZ = 0.0f, float aVolume = 1.0f): start playing a 3d
+    audio source through the bus, delayed in relation to other sounds called via
+    this function.
+
+func (b *Bus) PlayClocked(aSoundTime float64, aSound *AudioSource, aVolume float32, aPan float32) Handle
+    PlayClocked mirrors Bus::playClocked(time aSoundTime, AudioSource &aSound,
+    float aVolume = 1.0f, float aPan = 0.0f): play sound through the bus,
+    delayed in relation to other sounds called via this function.
+
+func (b *Bus) SetChannels(aChannels uint) Result
+    SetChannels mirrors Bus::setChannels(unsigned int aChannels): set number of
+    channels for the bus (default 2).
+
+func (b *Bus) SetFilter(aFilterId uint, aFilter Filter)
+    SetFilter mirrors virtual Bus::setFilter(unsigned int aFilterId, Filter
+    *aFilter): set filter. Set to nil to clear the filter.
+
+func (b *Bus) SetVisualizationEnable(aEnable bool)
+    SetVisualizationEnable mirrors Bus::setVisualizationEnable(bool aEnable):
+    enable or disable visualization data gathering.
+
+type BusInstance struct {
+	AudioSourceInstance
+
+	// Has unexported fields.
+}
+    BusInstance mirrors class SoLoud::BusInstance.
+
+func NewBusInstance(aParent *Bus) *BusInstance
+    NewBusInstance mirrors BusInstance::BusInstance(Bus *aParent).
+
+type DCRemovalFilter struct {
+	FilterBase
+
+	// Has unexported fields.
+}
+    DCRemovalFilter mirrors class SoLoud::DCRemovalFilter.
+
+func NewDCRemovalFilter() *DCRemovalFilter
+    NewDCRemovalFilter mirrors DCRemovalFilter::DCRemovalFilter().
+
+func (d *DCRemovalFilter) CreateInstance() *FilterInstance
+    CreateInstance mirrors DCRemovalFilter::createInstance.
+
+func (d *DCRemovalFilter) SetParams(aLength float32) Result
+    SetParams mirrors DCRemovalFilter::setParams(float aLength). The C++ default
+    argument is aLength = 0.1f; Go callers pass it explicitly.
+
+type DCRemovalFilterInstance struct {
+	FilterInstance
+
+	// Has unexported fields.
+}
+    DCRemovalFilterInstance mirrors class SoLoud::DCRemovalFilterInstance.
+
+func NewDCRemovalFilterInstance(aParent *DCRemovalFilter) *DCRemovalFilterInstance
+    NewDCRemovalFilterInstance mirrors
+    DCRemovalFilterInstance::DCRemovalFilterInstance(DCRemovalFilter *aParent).
+
+type DiskFile struct {
+	// Has unexported fields.
+}
+    DiskFile mirrors class DiskFile: a file on disk, backed by os.File instead
+    of FILE*.
+
+func NewDiskFile() *DiskFile
+    NewDiskFile mirrors DiskFile::DiskFile() (mFileHandle = 0).
+
+func NewDiskFileFromHandle(fp *os.File) *DiskFile
+    NewDiskFileFromHandle mirrors DiskFile::DiskFile(FILE *fp).
+
+func (df *DiskFile) Close()
+    Close mirrors the ~DiskFile() fclose. Go has no destructors; owners
+    of a DiskFile call Close when done (mirroring the C++ ownership rule:
+    the DiskFile closes the handle it opened).
+
+func (df *DiskFile) Eof() int
+    Eof mirrors DiskFile::eof().
+
+func (df *DiskFile) GetFilePtr() *os.File
+    GetFilePtr mirrors DiskFile::getFilePtr(). Kept for API parity; the Go
+    decoders take the File interface directly and must not use a stdio handle.
+
+func (df *DiskFile) GetMemPtr() []byte
+    GetMemPtr mirrors the File base default (null).
+
+func (df *DiskFile) Length() uint32
+    Length mirrors DiskFile::length(): the ftell/fseek round-trip that reports
+    the file size without disturbing the current position.
+
+func (df *DiskFile) Open(aFilename string) Result
+    Open mirrors result DiskFile::open(const char *aFilename).
+
+func (df *DiskFile) Pos() uint32
+    Pos mirrors DiskFile::pos().
+
+func (df *DiskFile) Read(aDst []byte) uint32
+    Read mirrors DiskFile::read(). fread() keeps reading until the buffer is
+    full or EOF, so loop over the (possibly short) os.File reads.
+
+func (df *DiskFile) Seek(aOffset int)
+    Seek mirrors DiskFile::seek(int aOffset): absolute (SEEK_SET).
+
+type EchoFilter struct {
+	FilterBase
+
+	// Has unexported fields.
+}
+    EchoFilter mirrors class SoLoud::EchoFilter.
+
+func NewEchoFilter() *EchoFilter
+    NewEchoFilter mirrors EchoFilter::EchoFilter().
+
+func (e *EchoFilter) CreateInstance() *FilterInstance
+    CreateInstance mirrors EchoFilter::createInstance.
+
+func (e *EchoFilter) GetParamCount() int
+    GetParamCount mirrors EchoFilter::getParamCount.
+
+func (e *EchoFilter) GetParamMax(aParamIndex uint) float32
+    GetParamMax mirrors EchoFilter::getParamMax (note the C++ quirk: the DELAY
+    case returns the filter's current mDelay).
+
+func (e *EchoFilter) GetParamMin(aParamIndex uint) float32
+    GetParamMin mirrors EchoFilter::getParamMin.
+
+func (e *EchoFilter) GetParamName(aParamIndex uint) string
+    GetParamName mirrors EchoFilter::getParamName. The C++ returns NULL for
+    aParamIndex > 3; the Go mapping for NULL is "".
+
+func (e *EchoFilter) GetParamType(aParamIndex uint) uint
+    GetParamType mirrors EchoFilter::getParamType.
+
+func (e *EchoFilter) SetParams(aDelay float32, aDecay float32, aFilter float32) Result
+    SetParams mirrors EchoFilter::setParams(float aDelay, float aDecay = 0.7f,
+    float aFilter = 0.0f). The C++ default arguments are passed explicitly.
+
+type EchoFilterInstance struct {
+	FilterInstance
+
+	// Has unexported fields.
+}
+    EchoFilterInstance mirrors class SoLoud::EchoFilterInstance.
+
+func NewEchoFilterInstance(aParent *EchoFilter) *EchoFilterInstance
+    NewEchoFilterInstance mirrors
+    EchoFilterInstance::EchoFilterInstance(EchoFilter *aParent).
+
+type FFTFilter struct {
+	FilterBase
+}
+    FFTFilter mirrors class SoLoud::FFTFilter.
+
+func NewFFTFilter() *FFTFilter
+    NewFFTFilter mirrors FFTFilter::FFTFilter().
+
+func (f *FFTFilter) CreateInstance() *FilterInstance
+    CreateInstance mirrors FFTFilter::createInstance().
+
+type FFTFilterInstance struct {
+	FilterInstance
+
+	// Has unexported fields.
+}
+    FFTFilterInstance mirrors class SoLoud::FFTFilterInstance.
+
+func NewFFTFilterInstance() *FFTFilterInstance
+    NewFFTFilterInstance mirrors FFTFilterInstance::FFTFilterInstance() (the
+    default constructor).
+
+func NewFFTFilterInstanceForParent(aParent *FFTFilter) *FFTFilterInstance
+    NewFFTFilterInstanceForParent mirrors FFTFilterInstance::FFTFilterInstance(
+    FFTFilter *aParent): the default constructor plus initParams(1) and the
+    parent pointer.
+
+func (f *FFTFilterInstance) FFTFilterChannel(aFFTBuffer []float32, aSamples uint, aSamplerate float32, aTime float64, aChannel uint, aChannels uint)
+    FFTFilterChannel dispatches the fftFilterChannel virtual: the override when
+    one is installed, otherwise the base FFTFilterInstance::fftFilterChannel.
+
+type Fader struct {
+	// Has unexported fields.
+}
+    Fader mirrors class SoLoud::Fader: helper class to process faders.
+
+func NewFader() *Fader
+    NewFader mirrors Fader::Fader().
+
+func (f *Fader) Get(aCurrentTime float64) float32
+    Get mirrors Fader::get(float): get the current fading value.
+
+func (f *Fader) Set(aFrom float32, aTo float32, aTime float64, aStartTime float64)
+    Set mirrors Fader::set(): set up fader.
+
+func (f *Fader) SetLFO(aFrom float32, aTo float32, aTime float64, aStartTime float64)
+    SetLFO mirrors Fader::setLFO(): set up LFO.
+
+type File interface {
+	// Eof mirrors int eof(). Returns non-zero once a read has hit the end
+	// of the file (feof semantics for DiskFile).
+	Eof() int
+	// Read mirrors unsigned int read(unsigned char *aDst, unsigned int aBytes).
+	// aBytes is len(aDst); the return value is the number of bytes read.
+	Read(aDst []byte) uint32
+	// Length mirrors unsigned int length().
+	Length() uint32
+	// Seek mirrors void seek(int aOffset): an absolute seek (SEEK_SET).
+	// Negative offsets are interpreted from the end of the data.
+	Seek(aOffset int)
+	// Pos mirrors unsigned int pos().
+	Pos() uint32
+	// GetFilePtr mirrors virtual FILE *getFilePtr() (default: null). The Go
+	// decoders never use a stdio handle, so implementations return nil.
+	GetFilePtr() *os.File
+	// GetMemPtr mirrors virtual const unsigned char *getMemPtr()
+	// (default: null).
+	GetMemPtr() []byte
+}
+    File mirrors the abstract class SoLoud::File (soloud_file.h).
+
+    C++ virtuals map 1:1 to interface methods; the non-virtual base methods
+    read8/read16/read32 are the package-level Read8/Read16/Read32 helpers below
+    (Go interfaces cannot carry default implementations).
+
+type Filter interface {
+	// CreateInstance mirrors virtual FilterInstance *createInstance() = 0.
+	CreateInstance() *FilterInstance
+
+	// GetParamCount mirrors virtual int getParamCount().
+	GetParamCount() int
+	// GetParamName mirrors virtual const char *getParamName(unsigned int).
+	GetParamName(aParamIndex uint) string
+	// GetParamType mirrors virtual unsigned int getParamType(unsigned int).
+	GetParamType(aParamIndex uint) uint
+	// GetParamMax mirrors virtual float getParamMax(unsigned int).
+	GetParamMax(aParamIndex uint) float32
+	// GetParamMin mirrors virtual float getParamMin(unsigned int).
+	GetParamMin(aParamIndex uint) float32
+}
+    Filter mirrors class SoLoud::Filter as a Go interface. CreateInstance is
+    the pure virtual; the remaining methods have defaults in FilterBase which
+    concrete filters inherit by embedding.
+
+type FilterBase struct{}
+    FilterBase provides the default Filter virtual implementations from
+    soloud_filter.cpp (the base class bodies). Concrete filters embed it.
+
+func (FilterBase) GetParamCount() int
+    GetParamCount mirrors Filter::getParamCount: there's always WET.
+
+func (FilterBase) GetParamMax(aParamIndex uint) float32
+    GetParamMax mirrors Filter::getParamMax.
+
+func (FilterBase) GetParamMin(aParamIndex uint) float32
+    GetParamMin mirrors Filter::getParamMin.
+
+func (FilterBase) GetParamName(aParamIndex uint) string
+    GetParamName mirrors Filter::getParamName.
+
+func (FilterBase) GetParamType(aParamIndex uint) uint
+    GetParamType mirrors Filter::getParamType.
+
+type FilterInstance struct {
+	// Has unexported fields.
+}
+    FilterInstance mirrors class SoLoud::FilterInstance.
+
+func NewFilterInstance() *FilterInstance
+    NewFilterInstance mirrors FilterInstance::FilterInstance().
+
+func (f *FilterInstance) FadeFilterParameter(aAttributeId uint, aTo float32, aTime float64, aStartTime float64)
+    FadeFilterParameter mirrors FilterInstance::fadeFilterParameter.
+
+func (f *FilterInstance) Filter(aBuffer []float32, aSamples uint, aChannels uint, aSamplerate float32, aTime float64)
+    Filter mirrors FilterInstance::filter: applies the filter to all channels of
+    an interleaved-by-block buffer. Dispatches through vFilter when overridden,
+    like the C++ virtual call.
+
+func (f *FilterInstance) FilterChannel(aBuffer []float32, aSamples uint, aSamplerate float32, aTime float64, aChannel uint, aChannels uint)
+    FilterChannel mirrors FilterInstance::filterChannel. Dispatches through
+    vFilterChannel when overridden; the base implementation is a no-op.
+
+func (f *FilterInstance) GetFilterParameter(aAttributeId uint) float32
+    GetFilterParameter mirrors FilterInstance::getFilterParameter.
+
+func (f *FilterInstance) InitParams(aNumParams int) Result
+    InitParams mirrors FilterInstance::initParams(int aNumParams).
+
+    The C++ NULL-checks on new[] are unreachable in Go (make either succeeds or
+    panics), so the OUT_OF_MEMORY path cannot trigger; this is documented as a
+    benign port difference.
+
+func (f *FilterInstance) OscillateFilterParameter(aAttributeId uint, aFrom float32, aTo float32, aTime float64, aStartTime float64)
+    OscillateFilterParameter mirrors FilterInstance::oscillateFilterParameter.
+
+func (f *FilterInstance) SetFilterParameter(aAttributeId uint, aValue float32)
+    SetFilterParameter mirrors FilterInstance::setFilterParameter.
+
+func (f *FilterInstance) UpdateParams(aTime float64)
+    UpdateParams mirrors FilterInstance::updateParams(time aTime).
+
+type FlangerFilter struct {
+	FilterBase
+
+	// Has unexported fields.
+}
+    FlangerFilter mirrors class SoLoud::FlangerFilter.
+
+func NewFlangerFilter() *FlangerFilter
+    NewFlangerFilter mirrors FlangerFilter::FlangerFilter().
+
+func (f *FlangerFilter) CreateInstance() *FilterInstance
+    CreateInstance mirrors FlangerFilter::createInstance.
+
+func (f *FlangerFilter) GetParamCount() int
+    GetParamCount mirrors FlangerFilter::getParamCount.
+
+func (f *FlangerFilter) GetParamMax(aParamIndex uint) float32
+    GetParamMax mirrors FlangerFilter::getParamMax.
+
+func (f *FlangerFilter) GetParamMin(aParamIndex uint) float32
+    GetParamMin mirrors FlangerFilter::getParamMin.
+
+func (f *FlangerFilter) GetParamName(aParamIndex uint) string
+    GetParamName mirrors FlangerFilter::getParamName. The C++ returns NULL for
+    aParamIndex > 2; the Go mapping for NULL is "".
+
+func (f *FlangerFilter) GetParamType(aParamIndex uint) uint
+    GetParamType mirrors FlangerFilter::getParamType.
+
+func (f *FlangerFilter) SetParams(aDelay float32, aFreq float32) Result
+    SetParams mirrors FlangerFilter::setParams(float aDelay, float aFreq).
+
+type FlangerFilterInstance struct {
+	FilterInstance
+
+	// Has unexported fields.
+}
+    FlangerFilterInstance mirrors class SoLoud::FlangerFilterInstance.
+
+func NewFlangerFilterInstance(aParent *FlangerFilter) *FlangerFilterInstance
+    NewFlangerFilterInstance mirrors
+    FlangerFilterInstance::FlangerFilterInstance(FlangerFilter *aParent).
+
+type FreeverbFilter struct {
+	FilterBase
+
+	// Has unexported fields.
+}
+    FreeverbFilter mirrors class SoLoud::FreeverbFilter.
+
+func NewFreeverbFilter() *FreeverbFilter
+    NewFreeverbFilter mirrors FreeverbFilter::FreeverbFilter() (which calls
+    setParams(0, 0.5, 0.5, 1); the result is discarded in C++).
+
+func (f *FreeverbFilter) CreateInstance() *FilterInstance
+    CreateInstance mirrors FreeverbFilter::createInstance.
+
+func (f *FreeverbFilter) GetParamCount() int
+    GetParamCount mirrors FreeverbFilter::getParamCount.
+
+func (f *FreeverbFilter) GetParamMax(aParamIndex uint) float32
+    GetParamMax mirrors FreeverbFilter::getParamMax.
+
+func (f *FreeverbFilter) GetParamMin(aParamIndex uint) float32
+    GetParamMin mirrors FreeverbFilter::getParamMin.
+
+func (f *FreeverbFilter) GetParamName(aParamIndex uint) string
+    GetParamName mirrors FreeverbFilter::getParamName.
+
+func (f *FreeverbFilter) GetParamType(aParamIndex uint) uint
+    GetParamType mirrors FreeverbFilter::getParamType.
+
+func (f *FreeverbFilter) SetParams(aFreeze float32, aRoomSize float32, aDamp float32, aWidth float32) Result
+    SetParams mirrors FreeverbFilter::setParams(float aFreeze, float aRoomSize,
+    float aDamp, float aWidth).
+
+type FreeverbFilterInstance struct {
+	FilterInstance
+
+	// Has unexported fields.
+}
+    FreeverbFilterInstance mirrors class SoLoud::FreeverbFilterInstance.
+
+func NewFreeverbFilterInstance(aParent *FreeverbFilter) *FreeverbFilterInstance
+    NewFreeverbFilterInstance mirrors
+    FreeverbFilterInstance::FreeverbFilterInstance(FreeverbFilter *aParent).
+
+type Handle uint32
+
+type LofiChannelData struct {
+	// Has unexported fields.
+}
+    LofiChannelData mirrors struct SoLoud::LofiChannelData. Note mSamplesToSkip
+    is a float in C++, not an integer.
+
+type LofiFilter struct {
+	FilterBase
+
+	// Has unexported fields.
+}
+    LofiFilter mirrors class SoLoud::LofiFilter.
+
+func NewLofiFilter() *LofiFilter
+    NewLofiFilter mirrors LofiFilter::LofiFilter() (which calls setParams(4000,
+    3); the result is discarded in C++).
+
+func (l *LofiFilter) CreateInstance() *FilterInstance
+    CreateInstance mirrors LofiFilter::createInstance.
+
+func (l *LofiFilter) GetParamCount() int
+    GetParamCount mirrors LofiFilter::getParamCount.
+
+func (l *LofiFilter) GetParamMax(aParamIndex uint) float32
+    GetParamMax mirrors LofiFilter::getParamMax.
+
+func (l *LofiFilter) GetParamMin(aParamIndex uint) float32
+    GetParamMin mirrors LofiFilter::getParamMin.
+
+func (l *LofiFilter) GetParamName(aParamIndex uint) string
+    GetParamName mirrors LofiFilter::getParamName. The C++ returns NULL for
+    aParamIndex > 2; the Go mapping for NULL is "".
+
+func (l *LofiFilter) GetParamType(aParamIndex uint) uint
+    GetParamType mirrors LofiFilter::getParamType.
+
+func (l *LofiFilter) SetParams(aSampleRate float32, aBitdepth float32) Result
+    SetParams mirrors LofiFilter::setParams(float aSampleRate, float aBitdepth).
+
+type LofiFilterInstance struct {
+	FilterInstance
+
+	// Has unexported fields.
+}
+    LofiFilterInstance mirrors class SoLoud::LofiFilterInstance.
+
+func NewLofiFilterInstance(aParent *LofiFilter) *LofiFilterInstance
+    NewLofiFilterInstance mirrors
+    LofiFilterInstance::LofiFilterInstance(LofiFilter *aParent).
+
+type MemoryFile struct {
+	// Has unexported fields.
+}
+    MemoryFile mirrors class MemoryFile: an in-memory buffer.
+
+func NewMemoryFile() *MemoryFile
+    NewMemoryFile mirrors MemoryFile::MemoryFile().
+
+func (mf *MemoryFile) Eof() int
+    Eof mirrors MemoryFile::eof().
+
+func (mf *MemoryFile) GetFilePtr() *os.File
+    GetFilePtr mirrors the File base default (null).
+
+func (mf *MemoryFile) GetMemPtr() []byte
+    GetMemPtr mirrors MemoryFile::getMemPtr().
+
+func (mf *MemoryFile) Length() uint32
+    Length mirrors MemoryFile::length().
+
+func (mf *MemoryFile) OpenFileToMem(aFile File) Result
+    OpenFileToMem mirrors result MemoryFile::openFileToMem(File *aFile).
+
+func (mf *MemoryFile) OpenMem(aData []byte, aDataLength uint32, aCopy bool, aTakeOwnership bool) Result
+    OpenMem mirrors result MemoryFile::openMem(const unsigned char *aData,
+    unsigned int aDataLength, bool aCopy, bool aTakeOwnership).
+
+func (mf *MemoryFile) OpenToMem(aFilename string) Result
+    OpenToMem mirrors result MemoryFile::openToMem(const char *aFilename):
+    loads a whole file into memory.
+
+func (mf *MemoryFile) Pos() uint32
+    Pos mirrors MemoryFile::pos().
+
+func (mf *MemoryFile) Read(aDst []byte) uint32
+    Read mirrors MemoryFile::read(). Note the C++ quirk: the comparison is >=
+    (not >), so reaching exactly the end also clamps aBytes to the remaining
+    length. mDataLength - mOffset could wrap for mOffset > mDataLength,
+    but that state is unreachable (seek/read keep mOffset <= mDataLength);
+    the guard below turns the pathological wrap into a benign no-op instead of
+    C-style undefined behavior.
+
+func (mf *MemoryFile) Seek(aOffset int)
+    Seek mirrors MemoryFile::seek(int aOffset), including the C++ unsigned
+    arithmetic: negative offsets wrap around the data length, and the clamp uses
+    mDataLength - 1 (which wraps to 0xFFFFFFFF for an empty buffer, exactly as
+    in C++).
+
+type Monotone struct {
+	AudioSource
+
+	// Has unexported fields.
+}
+    Monotone mirrors class SoLoud::Monotone.
+
+func NewMonotone() *Monotone
+    NewMonotone mirrors Monotone::Monotone().
+
+func (m *Monotone) Clear()
+    Clear mirrors void Monotone::clear(). The delete[] calls are GC no-ops;
+    the state reset is kept 1:1.
+
+func (m *Monotone) Load(aFilename string) Result
+    Load mirrors result Monotone::load(const char *aFilename).
+
+func (m *Monotone) LoadFile(aFile File) Result
+    LoadFile mirrors result Monotone::loadFile(File *aFile).
+
+func (m *Monotone) LoadMem(aMem []byte, aLength uint32, aCopy bool, aTakeOwnership bool) Result
+    LoadMem mirrors result Monotone::loadMem(const unsigned char *aMem, unsigned
+    int aLength, bool aCopy = false, bool aTakeOwnership = true).
+
+func (m *Monotone) SetParams(aHardwareChannels int, aWaveform int) Result
+    SetParams mirrors result Monotone::setParams(int aHardwareChannels,
+    int aWaveform = SoLoud::Misc::WAVE_SQUARE).
+
+type MonotoneChannel struct {
+	// Has unexported fields.
+}
+    MonotoneChannel mirrors struct MonotoneChannel.
+
+type MonotoneHardwareChannel struct {
+	// Has unexported fields.
+}
+    MonotoneHardwareChannel mirrors struct MonotoneHardwareChannel.
+
+type MonotoneInstance struct {
+	AudioSourceInstance
+
+	// Has unexported fields.
+}
+    MonotoneInstance mirrors class SoLoud::MonotoneInstance.
+
+func NewMonotoneInstance(aParent *Monotone) *MonotoneInstance
+    NewMonotoneInstance mirrors MonotoneInstance::MonotoneInstance(Monotone
+    *aParent).
+
+type MonotoneSong struct {
+	// Has unexported fields.
+}
+    MonotoneSong mirrors struct MonotoneSong.
+
+type MutexHandle = *sync.Mutex
+    MutexHandle mirrors the void* returned by Thread::createMutex().
+
+func CreateMutex() MutexHandle
+    CreateMutex mirrors Thread::createMutex().
+
+type Noise struct {
+	AudioSource
+
+	// Has unexported fields.
+}
+    Noise mirrors class SoLoud::Noise.
+
+func NewNoise() *Noise
+    NewNoise mirrors Noise::Noise().
+
+func (n *Noise) SetOctaveScale(aOct0 float32, aOct1 float32, aOct2 float32, aOct3 float32, aOct4 float32,
+	aOct5 float32, aOct6 float32, aOct7 float32, aOct8 float32, aOct9 float32)
+    SetOctaveScale mirrors Noise::setOctaveScale.
+
+func (n *Noise) SetType(aType int)
+    SetType mirrors Noise::setType(int aType). The C++ default case falls
+    through to WHITE.
+
+type NoiseInstance struct {
+	AudioSourceInstance
+
+	// Has unexported fields.
+}
+    NoiseInstance mirrors class SoLoud::NoiseInstance.
+
+func NewNoiseInstance(aParent *Noise) *NoiseInstance
+    NewNoiseInstance mirrors NoiseInstance::NoiseInstance(Noise *aParent).
+
+type Openmpt struct {
+	AudioSource
+
+	// Has unexported fields.
+}
+    Openmpt mirrors class SoLoud::Openmpt.
+
+func NewOpenmpt() *Openmpt
+    NewOpenmpt mirrors Openmpt::Openmpt().
+
+func (o *Openmpt) Load(aFilename string) Result
+    Load mirrors result Openmpt::load(const char *aFilename).
+
+func (o *Openmpt) LoadFile(aFile File) Result
+    LoadFile mirrors result Openmpt::loadFile(File *aFile).
+
+func (o *Openmpt) LoadMem(aMem []byte, aLength uint32, aCopy bool, aTakeOwnership bool) Result
+    LoadMem mirrors result Openmpt::loadMem(const unsigned char *aMem, unsigned
+    int aLength, bool aCopy, bool aTakeOwnership).
+
+type OpenmptInstance struct {
+	AudioSourceInstance
+
+	// Has unexported fields.
+}
+    OpenmptInstance mirrors class SoLoud::OpenmptInstance.
+
+func NewOpenmptInstance(aParent *Openmpt) *OpenmptInstance
+    NewOpenmptInstance mirrors OpenmptInstance::OpenmptInstance(Openmpt
+    *aParent).
+
+type Pool struct {
+	// Has unexported fields.
+}
+    Pool mirrors class Thread::Pool. The task array, round-robin counter and
+    max-task count keep the exact C++ data structure and semantics (including
+    the wrap-on-steal behavior of getWork), guarded by a sync.Mutex instead of
+    CRITICAL_SECTION.
+
+func NewPool() *Pool
+    NewPool mirrors Pool::Pool(): known/empty state.
+
+func (p *Pool) AddWork(aTask PoolTask)
+    AddWork mirrors Pool::addWork(PoolTask *aTask). The task object is not
+    automatically deleted when work is done (GC owns it in Go).
+
+func (p *Pool) Destroy()
+    Destroy mirrors Pool::~Pool(): signals threads to stop and waits for them.
+    Work may be unfinished, exactly as the C++ destructor documents.
+
+func (p *Pool) GetWork() PoolTask
+    GetWork mirrors Pool::getWork(): called from worker threads; returns nil if
+    no work is available. The round-robin index plus swap-with-last removal is
+    kept exactly.
+
+func (p *Pool) Init(aThreadCount int)
+    Init mirrors Pool::init(int aThreadCount). For thread count 0, work is done
+    at AddWork call time.
+
+type PoolTask interface {
+	// Work mirrors virtual void work().
+	Work()
+}
+    PoolTask mirrors abstract class Thread::PoolTask.
+
+type Prg struct {
+	// Has unexported fields.
+}
+    Prg mirrors class Misc::Prg: WELL512 random, public domain by Chris Lomont.
+
+    The C++ constructor calls the global srand(0) as an accidental side effect;
+    that seeds libc's rand(), which no SoLoud code reads afterward. Per plan
+    §3.11 the side effect is documented and dropped — Prg is seeded from its own
+    state only, keeping tests deterministic.
+
+func NewPrg() *Prg
+    NewPrg mirrors Prg::Prg() (minus the dropped global srand(0) side effect).
+
+func (p *Prg) Rand() uint32
+    Rand mirrors Prg::rand(): WELL512 implementation, public domain by Chris
+    Lomont. All shifts/masks operate on 32-bit unsigned values exactly as in the
+    C++ code.
+
+func (p *Prg) Rand_float() float32
+    Rand_float mirrors Prg::rand_float(): (float)rand() *
+    2.3283064365386963e-10f. The uint32 is converted to float32 first, then
+    multiplied by the float constant, matching the C++ cast/multiply order.
+
+func (p *Prg) Srand(aSeed int)
+    Srand mirrors Prg::srand(int aSeed). The C++ computes aSeed + i*aSeed + i
+    in 32-bit signed int arithmetic, then stores into unsigned int; Go's uint32
+    conversion performs the same two's-complement wrap.
+
+type Queue struct {
+	AudioSource
+
+	// Has unexported fields.
+}
+    Queue mirrors class SoLoud::Queue.
+
+func NewQueue() *Queue
+    NewQueue mirrors Queue::Queue().
+
+func (q *Queue) GetQueueCount() uint
+    GetQueueCount mirrors Queue::getQueueCount(): number of audio sources queued
+    for replay.
+
+func (q *Queue) IsCurrentlyPlaying(aSound *AudioSource) bool
+    IsCurrentlyPlaying mirrors Queue::isCurrentlyPlaying(AudioSource &aSound):
+    is this audio source currently playing?
+
+func (q *Queue) Play(aSound *AudioSource) Result
+    Play mirrors Queue::play(AudioSource &aSound): play sound through the queue.
+
+func (q *Queue) SetParams(aSamplerate float32, aChannels uint) Result
+    SetParams mirrors Queue::setParams(float aSamplerate, unsigned int aChannels
+    = 2): set params manually.
+
+func (q *Queue) SetParamsFromAudioSource(aSound *AudioSource) Result
+    SetParamsFromAudioSource mirrors Queue::setParamsFromAudioSource(
+    AudioSource &aSound): set params by reading them from an audio source.
+
+type QueueInstance struct {
+	AudioSourceInstance
+
+	// Has unexported fields.
+}
+    QueueInstance mirrors class SoLoud::QueueInstance.
+
+func NewQueueInstance(aParent *Queue) *QueueInstance
+    NewQueueInstance mirrors QueueInstance::QueueInstance(Queue *aParent).
+
+type Result uint32
+    Typedefs from soloud.h:
+
+        typedef unsigned int result;  -> Result
+        typedef unsigned int handle;  -> Handle
+        typedef double       time;    -> Time is plain float64 (per plan Â§3.3)
+
+const (
+	SO_NO_ERROR       Result = 0 // No error
+	INVALID_PARAMETER Result = 1 // Some parameter is invalid
+	FILE_NOT_FOUND    Result = 2 // File not found
+	FILE_LOAD_FAILED  Result = 3 // File found, but could not be loaded
+	DLL_NOT_FOUND     Result = 4 // DLL not found, or wrong DLL
+	OUT_OF_MEMORY     Result = 5 // Out of memory
+	NOT_IMPLEMENTED   Result = 6 // Feature not implemented
+	UNKNOWN_ERROR     Result = 7 // Other error
+)
+    SOLOUD_ERRORS mirrors enum SOLOUD_ERRORS from include/soloud_error.h.
+
+type RobotizeFilter struct {
+	FilterBase
+
+	// Has unexported fields.
+}
+    RobotizeFilter mirrors class SoLoud::RobotizeFilter.
+
+func NewRobotizeFilter() *RobotizeFilter
+    NewRobotizeFilter mirrors RobotizeFilter::RobotizeFilter().
+
+func (r *RobotizeFilter) CreateInstance() *FilterInstance
+    CreateInstance mirrors RobotizeFilter::createInstance.
+
+func (r *RobotizeFilter) GetParamCount() int
+    GetParamCount mirrors RobotizeFilter::getParamCount.
+
+func (r *RobotizeFilter) GetParamMax(aParamIndex uint) float32
+    GetParamMax mirrors RobotizeFilter::getParamMax.
+
+func (r *RobotizeFilter) GetParamMin(aParamIndex uint) float32
+    GetParamMin mirrors RobotizeFilter::getParamMin.
+
+func (r *RobotizeFilter) GetParamName(aParamIndex uint) string
+    GetParamName mirrors RobotizeFilter::getParamName. The C++ returns NULL for
+    aParamIndex > 2; the Go mapping for NULL is "".
+
+func (r *RobotizeFilter) GetParamType(aParamIndex uint) uint
+    GetParamType mirrors RobotizeFilter::getParamType.
+
+func (r *RobotizeFilter) SetParams(aFreq float32, aWaveform int)
+    SetParams mirrors RobotizeFilter::setParams(float aFreq, int aWaveform).
+    Note the C++ returns void — no validation, unlike the other filters.
+
+type RobotizeFilterInstance struct {
+	FilterInstance
+
+	// Has unexported fields.
+}
+    RobotizeFilterInstance mirrors class SoLoud::RobotizeFilterInstance.
+
+func NewRobotizeFilterInstance(aParent *RobotizeFilter) *RobotizeFilterInstance
+    NewRobotizeFilterInstance mirrors
+    RobotizeFilterInstance::RobotizeFilterInstance(RobotizeFilter *aParent).
+
+type SIDsound struct {
+	Vhp int // highpass
+	Vbp int // bandpass
+	Vlp int // lowpass
+
+	// Has unexported fields.
+}
+    SIDsound mirrors class SIDsound.
+
+func NewSIDsound(model uint32, chnlDisableMask uint32) *SIDsound
+    NewSIDsound mirrors SIDsound::SIDsound(unsigned int model, unsigned int
+    chnlDisableMask).
+
+func (s *SIDsound) CalcSamples(buf []int16, accu int)
+    CalcSamples mirrors void SIDsound::calcSamples(short *buf, long accu).
+
+func (s *SIDsound) EnableDisableChannel(ch uint32, enabled bool)
+    EnableDisableChannel mirrors void SIDsound::enableDisableChannel(unsigned
+    int ch, bool enabled).
+
+func (s *SIDsound) Read(adr uint32) uint8
+    Read mirrors unsigned char SIDsound::read(unsigned int adr).
+
+func (s *SIDsound) Reset()
+    Reset mirrors void SIDsound::reset(void).
+
+func (s *SIDsound) SetFrequency(sid_frequency uint32)
+    SetFrequency mirrors void SIDsound::setFrequency(unsigned int
+    sid_frequency).
+
+func (s *SIDsound) SetModel(model uint32)
+    SetModel mirrors void SIDsound::setModel(unsigned int model).
+
+func (s *SIDsound) SetReplayFreq()
+    SetReplayFreq mirrors void SIDsound::setReplayFreq().
+
+func (s *SIDsound) SetSampleRate(sampleRate_ uint32)
+    SetSampleRate mirrors void SIDsound::setSampleRate(unsigned int
+    sampleRate_).
+
+func (s *SIDsound) Write(adr uint32, value uint8)
+    Write mirrors void SIDsound::write(unsigned int adr, unsigned char value).
+
+type Sfxr struct {
+	AudioSource
+
+	// Has unexported fields.
+}
+    Sfxr mirrors class SoLoud::Sfxr.
+
+func NewSfxr() *Sfxr
+    NewSfxr mirrors Sfxr::Sfxr().
+
+func (s *Sfxr) LoadParams(aFilename string) Result
+    LoadParams mirrors result Sfxr::loadParams(const char *aFilename).
+
+func (s *Sfxr) LoadParamsFile(aFile File) Result
+    LoadParamsFile mirrors result Sfxr::loadParamsFile(File *aFile). The C++
+    reads raw ints/floats/bools from the file (native little-endian on the
+    reference x86 build).
+
+func (s *Sfxr) LoadParamsMem(aMem []byte, aLength uint32, aCopy bool, aTakeOwnership bool) Result
+    LoadParamsMem mirrors result Sfxr::loadParamsMem(unsigned char *aMem,
+    unsigned int aLength, bool aCopy = false, bool aTakeOwnership = true).
+
+func (s *Sfxr) LoadPreset(aPresetNo int, aRandSeed int) Result
+    LoadPreset mirrors result Sfxr::loadPreset(int aPresetNo, int aRandSeed).
+
+type SfxrInstance struct {
+	AudioSourceInstance
+
+	// Has unexported fields.
+}
+    SfxrInstance mirrors class SoLoud::SfxrInstance.
+
+func NewSfxrInstance(aParent *Sfxr) *SfxrInstance
+    NewSfxrInstance mirrors SfxrInstance::SfxrInstance(Sfxr *aParent).
+
+type SfxrParams struct {
+	// Has unexported fields.
+}
+    SfxrParams mirrors struct SfxrParams (field names kept verbatim).
+
+type SoLoudNosoundData struct {
+	// Has unexported fields.
+}
+    SoLoudNosoundData mirrors struct SoLoudNosoundData. The C++ `bool mRunning`
+    is cross-thread shared; atomic.Bool provides the same visibility guarantees
+    (and keeps the Go race detector quiet) without changing the observable
+    semantics.
+
+type Soloud struct {
+	// Has unexported fields.
+}
+    Soloud mirrors class SoLoud::Soloud (soloud.h). Field order follows the C++
+    class declaration.
+
+func NewSoloud() *Soloud
+    NewSoloud mirrors Soloud::Soloud().
+
+func (s *Soloud) AddVoiceToGroup(aVoiceGroupHandle Handle, aVoiceHandle Handle) Result
+    AddVoiceToGroup mirrors Soloud::addVoiceToGroup(handle aVoiceGroupHandle,
+    handle aVoiceHandle): add a voice handle to a voice group.
+
+func (s *Soloud) BackendData() any
+    BackendData returns mBackendData (the C++ void*; nil when unset). The
+    backend cleanup functions mirror the C++ `if (0 == mBackendData) return;`
+    guard through this getter.
+
+func (s *Soloud) BackendPostInit(aSamplerate uint, aBufferSize uint, aFlags uint, aChannels uint)
+    BackendPostInit exposes postinit_internal to the device backends: handle
+    rest of initialization (called from backend).
+
+func (s *Soloud) CalcFFT() []float32
+    CalcFFT mirrors Soloud::calcFFT: calculate and get 256 floats of FFT data
+    for visualization. Visualization has to be enabled before use.
+
+func (s *Soloud) CountAudioSource(aSound *AudioSource) int
+    CountAudioSource mirrors Soloud::countAudioSource(AudioSource &aSound):
+    count instances of the audio source currently playing.
+
+func (s *Soloud) CreateVoiceGroup() Handle
+    CreateVoiceGroup mirrors Soloud::createVoiceGroup: create a voice group.
+    Returns 0 if unable (out of voice groups / out of memory).
+
+func (s *Soloud) Deinit()
+    Deinit mirrors Soloud::deinit(): must be called before shutting down.
+
+func (s *Soloud) DestroyVoiceGroup(aVoiceGroupHandle Handle) Result
+    DestroyVoiceGroup mirrors Soloud::destroyVoiceGroup(handle
+    aVoiceGroupHandle): destroy a voice group.
+
+func (s *Soloud) FadeFilterParameter(aVoiceHandle Handle, aFilterId uint, aAttributeId uint, aTo float32, aTime float64)
+    FadeFilterParameter mirrors Soloud::fadeFilterParameter(handle aVoiceHandle,
+    unsigned int aFilterId, unsigned int aAttributeId, float aTo, double aTime).
+
+func (s *Soloud) FadeGlobalVolume(aTo float32, aTime float64)
+    FadeGlobalVolume mirrors Soloud::fadeGlobalVolume(float aTo, time aTime).
+
+func (s *Soloud) FadePan(aVoiceHandle Handle, aTo float32, aTime float64)
+    FadePan mirrors Soloud::fadePan(handle aVoiceHandle, float aTo, time aTime).
+
+func (s *Soloud) FadeRelativePlaySpeed(aVoiceHandle Handle, aTo float32, aTime float64)
+    FadeRelativePlaySpeed mirrors Soloud::fadeRelativePlaySpeed(handle
+    aVoiceHandle, float aTo, time aTime).
+
+func (s *Soloud) FadeVolume(aVoiceHandle Handle, aTo float32, aTime float64)
+    FadeVolume mirrors Soloud::fadeVolume(handle aVoiceHandle, float aTo,
+    time aTime).
+
+func (s *Soloud) Get3dSoundSpeed() float32
+    Get3dSoundSpeed mirrors Soloud::get3dSoundSpeed().
+
+func (s *Soloud) GetActiveVoiceCount() uint
+    GetActiveVoiceCount mirrors Soloud::getActiveVoiceCount.
+
+func (s *Soloud) GetApproximateVolume(aChannel uint) float32
+    GetApproximateVolume mirrors Soloud::getApproximateVolume: get approximate
+    output volume for a channel for visualization.
+
+func (s *Soloud) GetBackendBufferSize() uint
+    GetBackendBufferSize mirrors Soloud::getBackendBufferSize: returns current
+    backend buffer size.
+
+func (s *Soloud) GetBackendChannels() uint
+    GetBackendChannels mirrors Soloud::getBackendChannels: returns current
+    backend channel count (1 mono, 2 stereo, etc).
+
+func (s *Soloud) GetBackendId() uint
+    GetBackendId mirrors Soloud::getBackendId: returns current backend ID.
+
+func (s *Soloud) GetBackendSamplerate() uint
+    GetBackendSamplerate mirrors Soloud::getBackendSamplerate: returns current
+    backend sample rate.
+
+func (s *Soloud) GetBackendString() string
+    GetBackendString mirrors Soloud::getBackendString: returns current backend
+    string. May be NULL in C++; the NULL state is "" here.
+
+func (s *Soloud) GetErrorString(aErrorCode Result) string
+    GetErrorString mirrors Soloud::getErrorString(result): translate error
+    number to an ascii-z string. Delegates to the package-level GetErrorString,
+    which carries the switch from src/core/soloud.cpp.
+
+func (s *Soloud) GetFilterParameter(aVoiceHandle Handle, aFilterId uint, aAttributeId uint) float32
+    GetFilterParameter mirrors Soloud::getFilterParameter(handle aVoiceHandle,
+    unsigned int aFilterId, unsigned int aAttributeId). Note the C++ quirk of
+    returning INVALID_PARAMETER (as a float, 2.0) on failure.
+
+func (s *Soloud) GetGlobalVolume() float32
+    GetGlobalVolume mirrors Soloud::getGlobalVolume.
+
+func (s *Soloud) GetInfo(aVoiceHandle Handle, mInfoKey uint) float32
+    GetInfo mirrors Soloud::getInfo(handle aVoiceHandle, unsigned int mInfoKey).
+
+func (s *Soloud) GetLoopCount(aVoiceHandle Handle) uint
+    GetLoopCount mirrors Soloud::getLoopCount(handle aVoiceHandle).
+
+func (s *Soloud) GetLoopPoint(aVoiceHandle Handle) float64
+    GetLoopPoint mirrors Soloud::getLoopPoint(handle aVoiceHandle).
+
+func (s *Soloud) GetLooping(aVoiceHandle Handle) bool
+    GetLooping mirrors Soloud::getLooping(handle aVoiceHandle).
+
+func (s *Soloud) GetMaxActiveVoiceCount() uint
+    GetMaxActiveVoiceCount mirrors Soloud::getMaxActiveVoiceCount.
+
+func (s *Soloud) GetOverallVolume(aVoiceHandle Handle) float32
+    GetOverallVolume mirrors Soloud::getOverallVolume(handle aVoiceHandle).
+
+func (s *Soloud) GetPan(aVoiceHandle Handle) float32
+    GetPan mirrors Soloud::getPan(handle aVoiceHandle).
+
+func (s *Soloud) GetPause(aVoiceHandle Handle) bool
+    GetPause mirrors Soloud::getPause(handle aVoiceHandle).
+
+func (s *Soloud) GetPostClipScaler() float32
+    GetPostClipScaler mirrors Soloud::getPostClipScaler.
+
+func (s *Soloud) GetProtectVoice(aVoiceHandle Handle) bool
+    GetProtectVoice mirrors Soloud::getProtectVoice(handle aVoiceHandle).
+
+func (s *Soloud) GetRelativePlaySpeed(aVoiceHandle Handle) float32
+    GetRelativePlaySpeed mirrors Soloud::getRelativePlaySpeed(handle
+    aVoiceHandle).
+
+func (s *Soloud) GetSamplerate(aVoiceHandle Handle) float32
+    GetSamplerate mirrors Soloud::getSamplerate(handle aVoiceHandle).
+
+func (s *Soloud) GetSpeakerPosition(aChannel uint) (aX float32, aY float32, aZ float32, result Result)
+    GetSpeakerPosition mirrors Soloud::getSpeakerPosition(unsigned int aChannel,
+    float &aX, float &aY, float &aZ): get speaker position in 3d space.
+    The reference out-parameters become return values.
+
+func (s *Soloud) GetStreamPosition(aVoiceHandle Handle) float64
+    GetStreamPosition mirrors Soloud::getStreamPosition(handle aVoiceHandle).
+
+func (s *Soloud) GetStreamTime(aVoiceHandle Handle) float64
+    GetStreamTime mirrors Soloud::getStreamTime(handle aVoiceHandle).
+
+func (s *Soloud) GetVersion() uint
+    GetVersion mirrors Soloud::getVersion: query SoLoud version number (should
+    equal to SOLOUD_VERSION macro).
+
+func (s *Soloud) GetVoiceCount() uint
+    GetVoiceCount mirrors Soloud::getVoiceCount.
+
+func (s *Soloud) GetVolume(aVoiceHandle Handle) float32
+    GetVolume mirrors Soloud::getVolume(handle aVoiceHandle).
+
+func (s *Soloud) GetWave() []float32
+    GetWave mirrors Soloud::getWave: get 256 floats of wave data for
+    visualization. Visualization has to be enabled before use.
+
+func (s *Soloud) Init(aFlags uint, aBackend uint, aSamplerate uint, aBufferSize uint, aChannels uint) Result
+    Init mirrors Soloud::init(unsigned int aFlags, unsigned int aBackend,
+    unsigned int aSamplerate, unsigned int aBufferSize, unsigned int aChannels).
+    The C++ default arguments must be passed explicitly: use AUTO (0) for
+    aSamplerate/aBufferSize and 2 for aChannels.
+
+func (s *Soloud) IsValidVoiceHandle(aVoiceHandle Handle) bool
+    IsValidVoiceHandle mirrors Soloud::isValidVoiceHandle(handle aVoiceHandle):
+    check if a handle is still valid.
+
+func (s *Soloud) IsVoiceGroup(aVoiceGroupHandle Handle) bool
+    IsVoiceGroup mirrors Soloud::isVoiceGroup(handle aVoiceGroupHandle): is this
+    handle a valid voice group?
+
+func (s *Soloud) IsVoiceGroupEmpty(aVoiceGroupHandle Handle) bool
+    IsVoiceGroupEmpty mirrors Soloud::isVoiceGroupEmpty(handle
+    aVoiceGroupHandle): is this voice group empty?
+
+func (s *Soloud) Mix(aBuffer []float32, aSamples uint)
+    Mix mirrors Soloud::mix: returns mixed float samples in buffer. Called by
+    the back-end, or user with null driver.
+
+func (s *Soloud) MixSigned16(aBuffer []int16, aSamples uint)
+    MixSigned16 mirrors Soloud::mixSigned16: returns mixed 16-bit signed integer
+    samples in buffer. Called by the back-end, or user with null driver.
+
+func (s *Soloud) OscillateFilterParameter(aVoiceHandle Handle, aFilterId uint, aAttributeId uint, aFrom float32, aTo float32, aTime float64)
+    OscillateFilterParameter mirrors Soloud::oscillateFilterParameter(handle
+    aVoiceHandle, unsigned int aFilterId, unsigned int aAttributeId, float
+    aFrom, float aTo, double aTime).
+
+func (s *Soloud) OscillateGlobalVolume(aFrom float32, aTo float32, aTime float64)
+    OscillateGlobalVolume mirrors Soloud::oscillateGlobalVolume(float aFrom,
+    float aTo, time aTime).
+
+func (s *Soloud) OscillatePan(aVoiceHandle Handle, aFrom float32, aTo float32, aTime float64)
+    OscillatePan mirrors Soloud::oscillatePan(handle aVoiceHandle, float aFrom,
+    float aTo, time aTime).
+
+func (s *Soloud) OscillateRelativePlaySpeed(aVoiceHandle Handle, aFrom float32, aTo float32, aTime float64)
+    OscillateRelativePlaySpeed mirrors Soloud::oscillateRelativePlaySpeed(
+    handle aVoiceHandle, float aFrom, float aTo, time aTime).
+
+func (s *Soloud) OscillateVolume(aVoiceHandle Handle, aFrom float32, aTo float32, aTime float64)
+    OscillateVolume mirrors Soloud::oscillateVolume(handle aVoiceHandle,
+    float aFrom, float aTo, time aTime).
+
+func (s *Soloud) Play(aSound *AudioSource, aVolume float32, aPan float32, aPaused bool, aBus uint) Handle
+    Play mirrors Soloud::play(AudioSource &aSound, float aVolume, float aPan,
+    bool aPaused, unsigned int aBus): play a sound.
+
+func (s *Soloud) Play3d(aSound *AudioSource, aPosX float32, aPosY float32, aPosZ float32, aVelX float32, aVelY float32, aVelZ float32, aVolume float32, aPaused bool, aBus uint) Handle
+    Play3d mirrors Soloud::play3d(AudioSource &aSound, float aPosX, float aPosY,
+    float aPosZ, float aVelX = 0, float aVelY = 0, float aVelZ = 0, float
+    aVolume = -1.0f, bool aPaused = 0, unsigned int aBus = 0). The C++ default
+    arguments must be passed explicitly.
+
+func (s *Soloud) Play3dClocked(aSoundTime float64, aSound *AudioSource, aPosX float32, aPosY float32, aPosZ float32, aVelX float32, aVelY float32, aVelZ float32, aVolume float32, aBus uint) Handle
+    Play3dClocked mirrors Soloud::play3dClocked(time aSoundTime, AudioSource
+    &aSound, float aPosX, float aPosY, float aPosZ, float aVelX, float aVelY,
+    float aVelZ, float aVolume = -1.0f, unsigned int aBus = 0). The C++ default
+    arguments must be passed explicitly.
+
+func (s *Soloud) PlayBackground(aSound *AudioSource, aVolume float32, aPaused bool, aBus uint) Handle
+    PlayBackground mirrors Soloud::playBackground(AudioSource &aSound, float
+    aVolume, bool aPaused, unsigned int aBus): play a sound in "background" mode
+    (both channels at full volume).
+
+func (s *Soloud) PlayClocked(aSoundTime float64, aSound *AudioSource, aVolume float32, aPan float32, aBus uint) Handle
+    PlayClocked mirrors Soloud::playClocked(time aSoundTime, AudioSource
+    &aSound, float aVolume, float aPan, unsigned int aBus): play a sound delayed
+    relative to the last playClocked call.
+
+func (s *Soloud) SchedulePause(aVoiceHandle Handle, aTime float64)
+    SchedulePause mirrors Soloud::schedulePause(handle aVoiceHandle, time
+    aTime).
+
+func (s *Soloud) ScheduleStop(aVoiceHandle Handle, aTime float64)
+    ScheduleStop mirrors Soloud::scheduleStop(handle aVoiceHandle, time aTime).
+
+func (s *Soloud) Seek(aVoiceHandle Handle, aSeconds float64) Result
+    Seek mirrors Soloud::seek(handle aVoiceHandle, time aSeconds).
+
+func (s *Soloud) Set3dListenerAt(aAtX float32, aAtY float32, aAtZ float32)
+    Set3dListenerAt mirrors Soloud::set3dListenerAt.
+
+func (s *Soloud) Set3dListenerParameters(aPosX float32, aPosY float32, aPosZ float32, aAtX float32, aAtY float32, aAtZ float32, aUpX float32, aUpY float32, aUpZ float32, aVelocityX float32, aVelocityY float32, aVelocityZ float32)
+    Set3dListenerParameters mirrors Soloud::set3dListenerParameters.
+
+func (s *Soloud) Set3dListenerPosition(aPosX float32, aPosY float32, aPosZ float32)
+    Set3dListenerPosition mirrors Soloud::set3dListenerPosition.
+
+func (s *Soloud) Set3dListenerUp(aUpX float32, aUpY float32, aUpZ float32)
+    Set3dListenerUp mirrors Soloud::set3dListenerUp.
+
+func (s *Soloud) Set3dListenerVelocity(aVelocityX float32, aVelocityY float32, aVelocityZ float32)
+    Set3dListenerVelocity mirrors Soloud::set3dListenerVelocity.
+
+func (s *Soloud) Set3dSoundSpeed(aSpeed float32) Result
+    Set3dSoundSpeed mirrors Soloud::set3dSoundSpeed(float aSpeed).
+
+func (s *Soloud) Set3dSourceAttenuation(aVoiceHandle Handle, aAttenuationModel uint, aAttenuationRolloffFactor float32)
+    Set3dSourceAttenuation mirrors Soloud::set3dSourceAttenuation.
+
+func (s *Soloud) Set3dSourceDopplerFactor(aVoiceHandle Handle, aDopplerFactor float32)
+    Set3dSourceDopplerFactor mirrors Soloud::set3dSourceDopplerFactor.
+
+func (s *Soloud) Set3dSourceMinMaxDistance(aVoiceHandle Handle, aMinDistance float32, aMaxDistance float32)
+    Set3dSourceMinMaxDistance mirrors Soloud::set3dSourceMinMaxDistance.
+
+func (s *Soloud) Set3dSourceParameters(aVoiceHandle Handle, aPosX float32, aPosY float32, aPosZ float32, aVelocityX float32, aVelocityY float32, aVelocityZ float32)
+    Set3dSourceParameters mirrors Soloud::set3dSourceParameters. Uses the
+    FOR_ALL_VOICES_PRE_3D/POST_3D macros, which (like the C++) do not lock.
+
+func (s *Soloud) Set3dSourcePosition(aVoiceHandle Handle, aPosX float32, aPosY float32, aPosZ float32)
+    Set3dSourcePosition mirrors Soloud::set3dSourcePosition.
+
+func (s *Soloud) Set3dSourceVelocity(aVoiceHandle Handle, aVelocityX float32, aVelocityY float32, aVelocityZ float32)
+    Set3dSourceVelocity mirrors Soloud::set3dSourceVelocity.
+
+func (s *Soloud) SetBackendCleanupFunc(aFunc SoloudCallFunction)
+    SetBackendCleanupFunc sets mBackendCleanupFunc, called by Deinit.
+
+func (s *Soloud) SetBackendData(aData any)
+    SetBackendData sets mBackendData.
+
+func (s *Soloud) SetBackendString(aString string)
+    SetBackendString sets mBackendString.
+
+func (s *Soloud) SetDelaySamples(aVoiceHandle Handle, aSamples uint32)
+    SetDelaySamples mirrors Soloud::setDelaySamples(handle aVoiceHandle,
+    unsigned int aSamples).
+
+func (s *Soloud) SetFilterParameter(aVoiceHandle Handle, aFilterId uint, aAttributeId uint, aValue float32)
+    SetFilterParameter mirrors Soloud::setFilterParameter(handle aVoiceHandle,
+    unsigned int aFilterId, unsigned int aAttributeId, float aValue).
+
+func (s *Soloud) SetGlobalFilter(aFilterId uint, aFilter Filter)
+    SetGlobalFilter mirrors Soloud::setGlobalFilter(unsigned int aFilterId,
+    Filter *aFilter). The C++ delete of the old instance is a GC no-op.
+
+func (s *Soloud) SetGlobalVolume(aVolume float32)
+    SetGlobalVolume mirrors Soloud::setGlobalVolume(float aVolume).
+
+func (s *Soloud) SetInaudibleBehavior(aVoiceHandle Handle, aMustTick bool, aKill bool)
+    SetInaudibleBehavior mirrors Soloud::setInaudibleBehavior(handle
+    aVoiceHandle, bool aMustTick, bool aKill).
+
+func (s *Soloud) SetLoopPoint(aVoiceHandle Handle, aLoopPoint float64)
+    SetLoopPoint mirrors Soloud::setLoopPoint(handle aVoiceHandle, time
+    aLoopPoint).
+
+func (s *Soloud) SetLooping(aVoiceHandle Handle, aLooping bool)
+    SetLooping mirrors Soloud::setLooping(handle aVoiceHandle, bool aLooping).
+
+func (s *Soloud) SetMaxActiveVoiceCount(aVoiceCount uint) Result
+    SetMaxActiveVoiceCount mirrors Soloud::setMaxActiveVoiceCount(unsigned int
+    aVoiceCount). The C++ new[] NULL-checks are unreachable in Go (make either
+    succeeds or panics); documented as a benign port difference.
+
+func (s *Soloud) SetPan(aVoiceHandle Handle, aPan float32)
+    SetPan mirrors Soloud::setPan(handle aVoiceHandle, float aPan).
+
+func (s *Soloud) SetPanAbsolute(aVoiceHandle Handle, aLVolume float32, aRVolume float32, aLBVolume float32, aRBVolume float32, aCVolume float32, aSVolume float32)
+    SetPanAbsolute mirrors Soloud::setPanAbsolute(handle aVoiceHandle,
+    float aLVolume, float aRVolume, float aLBVolume, float aRBVolume, float
+    aCVolume, float aSVolume). The C++ default arguments aLBVolume/aRBVolume/
+    aCVolume/aSVolume = 0 must be passed explicitly.
+
+func (s *Soloud) SetPause(aVoiceHandle Handle, aPause bool)
+    SetPause mirrors Soloud::setPause(handle aVoiceHandle, bool aPause).
+
+func (s *Soloud) SetPauseAll(aPause bool)
+    SetPauseAll mirrors Soloud::setPauseAll(bool aPause).
+
+func (s *Soloud) SetPostClipScaler(aScaler float32)
+    SetPostClipScaler mirrors Soloud::setPostClipScaler(float aScaler).
+
+func (s *Soloud) SetProtectVoice(aVoiceHandle Handle, aProtect bool)
+    SetProtectVoice mirrors Soloud::setProtectVoice(handle aVoiceHandle,
+    bool aProtect).
+
+func (s *Soloud) SetRelativePlaySpeed(aVoiceHandle Handle, aSpeed float32) Result
+    SetRelativePlaySpeed mirrors Soloud::setRelativePlaySpeed(handle
+    aVoiceHandle, float aSpeed). Note the C++ indentation quirk: the
+    FOR_ALL_VOICES_POST macro appears indented inside the loop body, but it
+    still closes the loop and unlocks; retVal comes from the last voice.
+
+func (s *Soloud) SetSamplerate(aVoiceHandle Handle, aSamplerate float32)
+    SetSamplerate mirrors Soloud::setSamplerate(handle aVoiceHandle, float
+    aSamplerate).
+
+func (s *Soloud) SetSpeakerPosition(aChannel uint, aX float32, aY float32, aZ float32) Result
+    SetSpeakerPosition mirrors Soloud::setSpeakerPosition(unsigned int aChannel,
+    float aX, float aY, float aZ).
+
+func (s *Soloud) SetVisualizationEnable(aEnable bool)
+    SetVisualizationEnable mirrors Soloud::setVisualizationEnable(bool aEnable).
+
+func (s *Soloud) SetVolume(aVoiceHandle Handle, aVolume float32)
+    SetVolume mirrors Soloud::setVolume(handle aVoiceHandle, float aVolume).
+
+func (s *Soloud) Stop(aVoiceHandle Handle)
+    Stop mirrors Soloud::stop(handle aVoiceHandle): stop playing a sound.
+
+func (s *Soloud) StopAll()
+    StopAll mirrors Soloud::stopAll: stop all voices. (Ported early in Phase 3
+    because Deinit needs it; body unchanged.)
+
+func (s *Soloud) StopAudioSource(aSound *AudioSource)
+    StopAudioSource mirrors Soloud::stopAudioSource(AudioSource &aSound):
+    stop all instances of the audio source.
+
+func (s *Soloud) Update3dAudio()
+    Update3dAudio mirrors Soloud::update3dAudio.
+
+type SoloudCallFunction func(aSoloud *Soloud)
+    SoloudCallFunction mirrors typedef void (*soloudCallFunction)(Soloud
+    *aSoloud).
+
+type Speech struct {
+	AudioSource
+
+	// Has unexported fields.
+}
+    Speech mirrors class SoLoud::Speech.
+
+func NewSpeech() *Speech
+    NewSpeech mirrors Speech::Speech().
+
+func (s *Speech) SetParams(aBaseFrequency uint, aBaseSpeed float32, aBaseDeclination float32, aBaseWaveform int) Result
+    SetParams mirrors result Speech::setParams(unsigned int aBaseFrequency
+    = 1330, float aBaseSpeed = 10.0f, float aBaseDeclination = 0.5f, int
+    aBaseWaveform = KW_TRIANGLE). Go has no default arguments; pass all four.
+
+func (s *Speech) SetText(aText string) Result
+    SetText mirrors result Speech::setText(const char *aText). The C++ NULL
+    check has no Go equivalent (an empty string is valid and synthesizes to
+    silence via the END element).
+
+type SpeechInstance struct {
+	AudioSourceInstance
+
+	// Has unexported fields.
+}
+    SpeechInstance mirrors class SoLoud::SpeechInstance.
+
+func NewSpeechInstance(aParent *Speech) *SpeechInstance
+    NewSpeechInstance mirrors SpeechInstance::SpeechInstance(Speech *aParent).
+
+type TED struct {
+	Volume         int
+	Snd1Status     int
+	Snd2Status     int
+	SndNoiseStatus int
+	DAStatus       int
+	Freq1          uint16
+	Freq2          uint16
+	NoiseCounter   int
+	FlipFlop       [2]int
+
+	OscReload [2]int
+
+	// Has unexported fields.
+}
+    TED mirrors class TED.
+
+func NewTED() *TED
+    NewTED mirrors TED::TED().
+
+func (t *TED) EnableChannel(channel uint32, enable bool)
+    EnableChannel mirrors void TED::enableChannel(unsigned int channel, bool
+    enable).
+
+func (t *TED) OscillatorInit()
+    OscillatorInit mirrors void TED::oscillatorInit() — call only once!
+
+func (t *TED) OscillatorReset()
+    OscillatorReset mirrors void TED::oscillatorReset().
+
+func (t *TED) RenderSound(nrsamples uint32, buffer []int16)
+    RenderSound mirrors void TED::renderSound(unsigned int nrsamples, short
+    *buffer).
+
+func (t *TED) WriteSoundReg(reg uint32, value uint8)
+    WriteSoundReg mirrors void TED::writeSoundReg(unsigned int reg, unsigned
+    char value).
+
+type TedSid struct {
+	AudioSource
+
+	// Has unexported fields.
+}
+    TedSid mirrors class SoLoud::TedSid.
+
+func NewTedSid() *TedSid
+    NewTedSid mirrors TedSid::TedSid().
+
+func (t *TedSid) Load(aFilename string) Result
+    Load mirrors result TedSid::load(const char *aFilename).
+
+func (t *TedSid) LoadFile(aFile File) Result
+    LoadFile mirrors result TedSid::loadFile(File *aFile).
+
+func (t *TedSid) LoadFileToMem(aFile File) Result
+    LoadFileToMem mirrors result TedSid::loadFileToMem(File *aFile).
+
+func (t *TedSid) LoadMem(aMem []byte, aLength uint32, aCopy bool, aTakeOwnership bool) Result
+    LoadMem mirrors result TedSid::loadMem(const unsigned char *aMem, unsigned
+    int aLength, bool aCopy = false, bool aTakeOwnership = true).
+
+func (t *TedSid) LoadToMem(aFilename string) Result
+    LoadToMem mirrors result TedSid::loadToMem(const char *aFilename).
+
+type TedSidInstance struct {
+	AudioSourceInstance
+
+	// Has unexported fields.
+}
+    TedSidInstance mirrors class SoLoud::TedSidInstance.
+
+func NewTedSidInstance(aParent *TedSid) *TedSidInstance
+    NewTedSidInstance mirrors TedSidInstance::TedSidInstance(TedSid *aParent).
+
+type ThreadFunction func(aParam any)
+    ThreadFunction mirrors typedef void (*threadFunction)(void *aParam). The C++
+    void* parameter becomes Go's any.
+
+type ThreadHandle = *ThreadHandleData
+    ThreadHandle mirrors typedef ThreadHandleData* ThreadHandle.
+
+func CreateThread(aThreadFunction ThreadFunction, aParameter any) ThreadHandle
+    CreateThread mirrors Thread::createThread(threadFunction, void*). The thread
+    runs the function with the parameter, mirroring the C++ soloud_thread_data
+    trampoline.
+
+type ThreadHandleData struct {
+	// Has unexported fields.
+}
+    ThreadHandleData mirrors struct ThreadHandleData. The OS thread handle is
+    replaced by a channel closed when the thread function returns; Wait uses it
+    to implement WaitForSingleObject/pthread_join.
+
+type TinyAlignedFloatBuffer struct {
+	// Has unexported fields.
+}
+    TinyAlignedFloatBuffer mirrors class TinyAlignedFloatBuffer (soloud.h):
+    a lightweight small aligned buffer. The C++ object embeds sizeof(float)
+    * 16 + 16 bytes of storage and points mData at the aligned region (>= 16
+    usable floats). Only the skipped SSE paths of the reference build use it;
+    the type is kept for call-site parity.
+
+func NewTinyAlignedFloatBuffer() *TinyAlignedFloatBuffer
+    NewTinyAlignedFloatBuffer mirrors
+    TinyAlignedFloatBuffer::TinyAlignedFloatBuffer().
+
+type Vic struct {
+	AudioSource
+
+	// Has unexported fields.
+}
+    Vic mirrors class SoLoud::Vic.
+
+func NewVic() *Vic
+    NewVic mirrors Vic::Vic().
+
+func (v *Vic) GetModel() int
+    GetModel mirrors int Vic::getModel() const.
+
+func (v *Vic) GetRegister(reg int) uint8
+    GetRegister mirrors unsigned char Vic::getRegister(int reg).
+
+func (v *Vic) SetModel(model int)
+    SetModel is the exported form of Vic::setModel.
+
+func (v *Vic) SetRegister(reg int, value uint8)
+    SetRegister mirrors void Vic::setRegister(int reg, unsigned char value).
+
+type VicInstance struct {
+	AudioSourceInstance
+
+	// Has unexported fields.
+}
+    VicInstance mirrors class SoLoud::VicInstance.
+
+func NewVicInstance(aParent *Vic) *VicInstance
+    NewVicInstance mirrors VicInstance::VicInstance(Vic *aParent).
+
+type Vizsn struct {
+	AudioSource
+
+	// Has unexported fields.
+}
+    Vizsn mirrors class SoLoud::Vizsn.
+
+func NewVizsn() *Vizsn
+    NewVizsn mirrors Vizsn::Vizsn().
+
+func (v *Vizsn) SetText(aText string)
+    SetText mirrors void Vizsn::setText(char *aText). The C++ NULL check has no
+    Go equivalent; an empty string produces a lone END phone.
+
+type VizsnBank struct {
+	// Has unexported fields.
+}
+    VizsnBank mirrors struct VizsnBank.
+
+type VizsnInstance struct {
+	AudioSourceInstance
+
+	// Has unexported fields.
+}
+    VizsnInstance mirrors class SoLoud::VizsnInstance.
+
+func NewVizsnInstance(aParent *Vizsn) *VizsnInstance
+    NewVizsnInstance mirrors VizsnInstance::VizsnInstance(Vizsn *aParent).
+
+type VizsnResonator struct {
+	// Has unexported fields.
+}
+    VizsnResonator mirrors struct VizsnResonator.
+
+func (r *VizsnResonator) Antiresonate(i float32) float32
+    Antiresonate mirrors VizsnResonator::antiresonate.
+
+func (r *VizsnResonator) Resonate(i float32) float32
+    Resonate mirrors VizsnResonator::resonate.
+
+type Wav struct {
+	AudioSource
+
+	// Has unexported fields.
+}
+    Wav mirrors class Wav: The audio source class loads files fully into memory.
+
+func NewWav() *Wav
+    NewWav mirrors Wav::Wav().
+
+func (w *Wav) DecodedBytes() int64
+    DecodedBytes counts the live float32 sample backing.
+
+func (w *Wav) GetLength() float64
+    GetLength mirrors time Wav::getLength().
+
+func (w *Wav) Load(aFilename string) Result
+    Load mirrors result Wav::load(const char *aFilename): load a sample from a
+    file.
+
+func (w *Wav) LoadFile(aFile File) Result
+    LoadFile mirrors result Wav::loadFile(File *aFile): load a sample from a
+    file, reading it fully into memory first.
+
+func (w *Wav) LoadMem(aMem []byte, aLength uint32, aCopy bool, aTakeOwnership bool) Result
+    LoadMem mirrors result Wav::loadMem(const unsigned char *aMem, unsigned int
+    aLength, bool aCopy, bool aTakeOwnership): load a sample from memory.
+
+func (w *Wav) LoadRawWave(aMem []float32, aLength uint, aSamplerate float32, aChannels uint, aCopy bool, aTakeOwnership bool) Result
+    LoadRawWave mirrors result Wav::loadRawWave(float *aMem, unsigned
+    int aLength, float aSamplerate, unsigned int aChannels, bool aCopy,
+    bool aTakeOwndership): load raw float PCM data. (The C++ parameter is really
+    spelled "aTakeOwndership".) When aCopy is false and aTakeOwnership is true
+    the slice is used directly, mirroring the pointer takeover.
+
+func (w *Wav) LoadRawWave16(aMem []int16, aLength uint, aSamplerate float32, aChannels uint) Result
+    LoadRawWave16 mirrors result Wav::loadRawWave16(short *aMem, unsigned int
+    aLength, float aSamplerate, unsigned int aChannels): load raw 16-bit signed
+    PCM data. aLength is the number of int16 elements (like the C++ short
+    count), which may be smaller than len(aMem).
+
+func (w *Wav) LoadRawWave8(aMem []byte, aLength uint, aSamplerate float32, aChannels uint) Result
+    LoadRawWave8 mirrors result Wav::loadRawWave8(unsigned char *aMem, unsigned
+    int aLength, float aSamplerate, unsigned int aChannels): load raw 8-bit
+    signed PCM data. Note: the C++ treats the bytes as *signed* values offset by
+    128.
+
+type WavInstance struct {
+	AudioSourceInstance
+
+	// Has unexported fields.
+}
+    WavInstance mirrors class WavInstance: Wav audio source instance.
+
+func NewWavInstance(aParent *Wav) *WavInstance
+    NewWavInstance mirrors WavInstance::WavInstance(Wav *aParent).
+
+type WavStream struct {
+	AudioSource
+
+	// Has unexported fields.
+}
+    WavStream mirrors class WavStream: audio source that streams files from disk
+    or memory.
+
+func NewWavStream() *WavStream
+    NewWavStream mirrors WavStream::WavStream().
+
+func (w *WavStream) GetLength() float64
+    GetLength mirrors time WavStream::getLength().
+
+func (w *WavStream) Load(aFilename string) Result
+    Load mirrors result WavStream::load(const char *aFilename).
+
+func (w *WavStream) LoadFile(aFile File) Result
+    LoadFile mirrors result WavStream::loadFile(File *aFile).
+
+func (w *WavStream) LoadFileToMem(aFile File) Result
+    LoadFileToMem mirrors result WavStream::loadFileToMem(File *aFile).
+
+func (w *WavStream) LoadMem(aData []byte, aDataLen uint32, aCopy bool, aTakeOwnership bool) Result
+    LoadMem mirrors result WavStream::loadMem(const unsigned char *aData,
+    unsigned int aDataLen, bool aCopy, bool aTakeOwnership).
+
+func (w *WavStream) LoadToMem(aFilename string) Result
+    LoadToMem mirrors result WavStream::loadToMem(const char *aFilename).
+
+type WavStreamInstance struct {
+	AudioSourceInstance
+
+	// Has unexported fields.
+}
+    WavStreamInstance mirrors class WavStreamInstance.
+
+func NewWavStreamInstance(aParent *WavStream) *WavStreamInstance
+    NewWavStreamInstance mirrors WavStreamInstance::WavStreamInstance(WavStream
+    *aParent).
+
+type WaveShaperFilter struct {
+	FilterBase
+
+	// Has unexported fields.
+}
+    WaveShaperFilter mirrors class SoLoud::WaveShaperFilter.
+
+func NewWaveShaperFilter() *WaveShaperFilter
+    NewWaveShaperFilter mirrors WaveShaperFilter::WaveShaperFilter().
+
+func (w *WaveShaperFilter) CreateInstance() *FilterInstance
+    CreateInstance mirrors WaveShaperFilter::createInstance.
+
+func (w *WaveShaperFilter) GetParamCount() int
+    GetParamCount mirrors WaveShaperFilter::getParamCount.
+
+func (w *WaveShaperFilter) GetParamMax(aParamIndex uint) float32
+    GetParamMax mirrors WaveShaperFilter::getParamMax.
+
+func (w *WaveShaperFilter) GetParamMin(aParamIndex uint) float32
+    GetParamMin mirrors WaveShaperFilter::getParamMin.
+
+func (w *WaveShaperFilter) GetParamName(aParamIndex uint) string
+    GetParamName mirrors WaveShaperFilter::getParamName.
+
+func (w *WaveShaperFilter) GetParamType(aParamIndex uint) uint
+    GetParamType mirrors WaveShaperFilter::getParamType.
+
+func (w *WaveShaperFilter) SetParams(aAmount float32) Result
+    SetParams mirrors WaveShaperFilter::setParams(float aAmount).
+
+type WaveShaperFilterInstance struct {
+	FilterInstance
+
+	// Has unexported fields.
+}
+    WaveShaperFilterInstance mirrors class SoLoud::WaveShaperFilterInstance.
+
+func NewWaveShaperFilterInstance(aParent *WaveShaperFilter) *WaveShaperFilterInstance
+    NewWaveShaperFilterInstance mirrors
+    WaveShaperFilterInstance::WaveShaperFilterInstance(WaveShaperFilter
+    *aParent).
+

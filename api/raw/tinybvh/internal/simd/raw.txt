@@ -1,0 +1,59 @@
+package simd // import "kaijuengine.com/tinybvh/internal/simd"
+
+
+FUNCTIONS
+
+func Backend() string
+func Box(b *Boxes, r *Ray, near *[8]Float) uint32
+    Box tests one ray against eight closed boxes, returning entry times >= 0.
+
+func Box4(b *Boxes, r *Ray, near *[8]Float) uint32
+    Box4 and Triangle4 operate on only the first four lanes.
+
+func PacketBox(r *Rays, b *[2][3]Float, near *[8]Float) uint32
+    PacketBox tests eight rays against one box (min, max).
+
+func PacketTriangle(r *Rays, tri *[3][3]Float, h *Hits) uint32
+    PacketTriangle tests eight rays against one triangle (A, B-A, C-A).
+
+func Pair(nodes *[16]Float, r *Ray, near *[2]Float) uint32
+    Pair tests a ray against adjacent binary nodes. Coordinates start at scalar
+    offsets 0,4 and 8,12. Each set bit gives a valid near distance.
+
+func Triangle(tri *Tris, r *Ray, h *Hits) uint32
+    Triangle tests one ray against eight two-sided triangles, 0 <= t < Limit.
+
+func Triangle4(tri *Tris, r *Ray, h *Hits) uint32
+
+TYPES
+
+type Boxes struct{ Min, Max Vec }
+
+type Float = matrix.Float
+
+func Intersect(r Ray, a, e1, e2 [3]Float) (t, u, v, det Float, ok bool)
+    Intersect uses the same two-sided Möller–Trumbore arithmetic for binary
+    leaves and scalar packet lanes. Keep directions unnormalized after an
+    inverse instance transform so the limit stays in the original ray units.
+
+type Hits struct{ T, U, V, Det [8]Float }
+    Det carries the signed determinant for winding-sensitive mesh queries.
+
+type Ray struct {
+	Origin, Direction [3]Float
+	Limit             Float
+}
+
+type Rays struct {
+	Origin, Direction Vec
+	Limit             [8]Float
+}
+
+type Tris struct{ A, E1, E2 Vec }
+
+type Vec [3][8]Float
+    The eight lanes hold either sibling bounds / leaf primitives or rays in a
+    packet. No alignment is required. Return masks have bit i set for a hit in
+    lane i. Only read results for those lanes. Inputs must be finite (except
+    Limit, which can be +Inf). Negative limits disable individual lanes.
+

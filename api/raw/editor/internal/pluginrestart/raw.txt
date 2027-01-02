@@ -1,0 +1,36 @@
+package pluginrestart // import "kaijuengine.com/editor/internal/pluginrestart"
+
+Package pluginrestart supervises one replacement of a running editor.
+The current editor runs a short-lived copy of itself in CLI mode. A private pipe
+carries the job across both process boundaries, never the MCP key.
+
+CONSTANTS
+
+const InstallArg = "kaiju-plugin-install"
+const TrialArg = "kaiju-plugin-restart"
+
+FUNCTIONS
+
+func Arm(pipe io.WriteCloser) error
+func CleanupRetired(i updater.Install)
+func Install() error
+func Prepare(i updater.Install, r Request) (io.WriteCloser, error)
+    Prepare starts the helper while the editor can still report an error.
+    Closing the pipe without sending apply cancels the handoff.
+
+
+TYPES
+
+type Request struct {
+	ID, Project, Workspace string
+	Modules                []string
+	Old, New               string
+	Failure                string // set only when relaunching the old editor
+}
+
+func ReadTrial() (Request, error)
+    ReadTrial runs before renderer initialization. Keep application logs off the
+    acknowledgement pipe.
+
+func (r Request) Candidate(i updater.Install) string
+

@@ -1,0 +1,2 @@
+Command world_markers builds the stock world marker distance field. Run go
+generate ./generators/world_markers from src after changing an icon.

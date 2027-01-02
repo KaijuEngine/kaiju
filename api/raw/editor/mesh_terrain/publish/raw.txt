@@ -1,0 +1,68 @@
+package publish // import "kaijuengine.com/editor/mesh_terrain/publish"
+
+Package publish turns evaluated mesh terrain into regular Kaiju assets and Stage
+entities. The editor and offline authoring use the same path.
+
+FUNCTIONS
+
+func Convert(files *pfs.FileSystem, cache *db.Cache, meshID string) (mt.Mesh, error)
+    Convert captures a snapshot of the selected mesh or #mesh= submesh in object
+    space. Later reimports do not silently change the operation stack.
+
+func IsRootID(canonical, id string) bool
+    IsRootID reports whether id is a placement of the terrain identified by
+    canonical (the result of RootID). Child IDs and artist suffixes do not
+    match.
+
+func LinkedRoots(d *authoring.Document, documentID string) []string
+    LinkedRoots lists all current placements, including reparented ones.
+
+func ReadRaster(files *pfs.FileSystem, cache *db.Cache, imagePath, textureID string, width, height int) (*mt.Raster, error)
+    ReadRaster resolves a Content texture or project-relative source image.
+    Capture the original samples so reimporting a texture cannot change a layer.
+
+func RootID(documentID string) string
+    RootID is shared by Stage publishing and editor-space bounds queries.
+
+func SectionMesh(part *mt.Mesh) km.KaijuMesh
+    SectionMesh provides the pivot-relative geometry shared by the virtual
+    geometry preview and the compiler. Indices alias the input section.
+
+func Vertices(m *mt.Mesh) []rendering.Vertex
+    Vertices uses evaluated normals and computes a UV-aligned tangent frame.
+    A zero-area UV island still needs a finite frame for normal mapping.
+
+
+TYPES
+
+type Result struct {
+	HLODAssets      []string   `json:"hlodAssets,omitempty"`
+	HLODAssetLevels []int      `json:"hlodAssetLevels,omitempty"` // One-based tier for each entry in HLODAssets.
+	HLODWeightMaps  [][]string `json:"hlodWeightMaps,omitempty"`
+	CollisionAssets []string   `json:"collisionAssets,omitempty"` // Per section when physics needs its own packed channels.
+	WaterAssets     []string   `json:"waterAssets,omitempty"`
+	Asset           string     `json:"asset"` // First section, for a single-mesh consumer.
+	Assets          []string   `json:"assets"`
+	WeightMaps      [][]string `json:"weightMaps,omitempty"` // Per section, in graph sampler order.
+	Root            string     `json:"root,omitempty"`
+	Sections        int        `json:"sections"`
+	Foliage         int        `json:"foliage"`
+}
+
+func Compile(d *authoring.Document, doc *mt.Document) (Result, error)
+    Compile imports immutable GLBs. The caller owns the project write lock.
+    Compile and Place are separate so a Stage transaction never writes assets.
+
+func Place(d *authoring.Document, doc *mt.Document) (Result, error)
+
+func PlaceAt(d *authoring.Document, doc *mt.Document, point matrix.Vec3) (Result, error)
+    PlaceAt inserts a new linked hierarchy using already compiled assets.
+    The authored terrain pivot lands at point in world space.
+
+func Publish(d *authoring.Document, doc *mt.Document) (Result, error)
+    Publish combines both phases for the editor, evaluating the layers once.
+
+func PublishAt(d *authoring.Document, doc *mt.Document, point matrix.Vec3) (Result, error)
+    PublishAt compiles and inserts one new placement without refreshing or
+    moving previous placements. A subsequent Publish refreshes all of them.
+

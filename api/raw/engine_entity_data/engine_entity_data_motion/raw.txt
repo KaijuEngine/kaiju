@@ -1,0 +1,45 @@
+package engine_entity_data_motion // import "kaijuengine.com/engine_entity_data/engine_entity_data_motion"
+
+Package engine_entity_data_motion binds Motion assets to Stage entities.
+
+FUNCTIONS
+
+func BindingKey() string
+func Overrides(raw string) (map[string]any, error)
+    Overrides decodes the sparse per-entity parameter object.
+
+func PlaybackFor(e *engine.Entity) *motiondoc.Playback
+    PlaybackFor exposes runtime parameters and event callbacks on the Stage
+    player.
+
+func PlayerFor(e *engine.Entity) *motion.Player
+    PlayerFor returns the first playhead attached to e, if any. Control it on
+    the host thread. The Stage advances it automatically.
+
+
+TYPES
+
+type MotionEntityData struct {
+	Id         content_id.Motion `tip:"Motion composition to play on this entity."`
+	Autoplay   bool              `default:"true" tip:"Advance when active. Otherwise hold the starting pose."`
+	Speed      float64           `default:"1" tip:"Playback rate. Use a negative speed for reverse playback from a later start time."`
+	Mode       string            `default:"inherit" options:"inherit,once,loop,pingpong" tip:"Use the asset settings or override how playback repeats."`
+	StartTime  float64           `tip:"Starting position in seconds, clamped to the composition duration."`
+	Output     string            `default:"screen" options:"screen,texture" tip:"Draw over the screen or into a texture slot on this entity's material."`
+	Width      int               `default:"1024" tip:"Texture width in pixels."`
+	Height     int               `default:"512" tip:"Texture height in pixels."`
+	Slot       int               `tip:"Texture slot on this entity's material, starting at 0."`
+	Parameters string            `visible:"false"`
+}
+    MotionEntityData is the saved configuration. Each attachment has its own
+    canvas and player, even when several entities use the same asset.
+
+func (d MotionEntityData) Configure(p *motiondoc.Playback)
+    Configure applies authored timing to a newly loaded playback.
+
+func (d MotionEntityData) Init(e *engine.Entity, h *engine.Host)
+
+func (d MotionEntityData) UsesDynamicTextures() bool
+
+func (d MotionEntityData) Validate() error
+

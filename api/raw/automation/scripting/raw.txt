@@ -1,0 +1,27 @@
+package scripting // import "kaijuengine.com/automation/scripting"
+
+Package scripting executes text-only Lua in a fresh, bounded automation VM.
+
+CONSTANTS
+
+const (
+	DefaultTimeout = 30 * time.Second
+)
+
+FUNCTIONS
+
+func Run(ctx context.Context, script, prelude string, call Call) (value any, output string, err error)
+    Run installs the trusted bindings in prelude, then evaluates script. Results
+    are JSON-compatible values. Multiple returns are reported as an array.
+
+func RunWithTimeout(ctx context.Context, timeout time.Duration, script, prelude string, call Call) (value any, output string, err error)
+    RunWithTimeout lets a trusted launcher set the wall-clock budget. A shorter
+    parent deadline and the VM's instruction and memory limits still apply.
+
+
+TYPES
+
+type Call func(name string, args map[string]any) (any, error)
+    Call dispatches an operation. The implementation must authorize each request
+    and respect the caller's context while waiting for engine or GPU work.
+

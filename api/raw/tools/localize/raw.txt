@@ -1,0 +1,1 @@
+Command localize audits the editor catalogs. Run from the src directory.

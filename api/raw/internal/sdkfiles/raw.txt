@@ -1,0 +1,21 @@
+package sdkfiles // import "kaijuengine.com/internal/sdkfiles"
+
+Package sdkfiles keeps the editor's SDK export and source archive generator in
+agreement about which bytes identify a runtime.
+
+CONSTANTS
+
+const RuntimePinPrefix = "kaiju-runtime-sha256-v1:"
+    RuntimePinPrefix identifies the runtime SDK version in the ZIP comment.
+
+
+FUNCTIONS
+
+func SkipProjectFile(name string) bool
+func SkipSource(name string, includeEditor bool) bool
+    SkipSource applies to slash-separated paths during export only. Installed
+    SDK verification must include every file, even an unexpected binary.
+
+func WriteHeader(h hash.Hash, name string, size int64)
+    WriteHeader frames each path and its following file contents in walk order.
+

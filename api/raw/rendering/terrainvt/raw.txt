@@ -1,0 +1,229 @@
+package terrainvt // import "kaijuengine.com/rendering/terrainvt"
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Package terrainvt builds top-down virtual texture pages from terrain meshes.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+VARIABLES
+
+var ErrStaleBake = errors.New("RVT bake no longer matches the volume or its writers")
+
+FUNCTIONS
+
+func BakeInfo(data []byte) (int, error)
+    BakeInfo validates a sidecar and returns its number of coarsest levels.
+
+func CompileBakeWriter(p *m.BakeProgram, parameter func(string) (any, bool), textures []TextureSample) (func(BakePoint) BakeSurface, error)
+    CompileBakeWriter shares the typed operations and parameter representation
+    with page writers. Scratch registers are local to one concurrent hit.
+
+func CompileWriters(p *m.RVTProgram, parameter func(string) (any, bool), textures []TextureSample, images []GPUWriterTexture) (Writer, *GPUWriter, error)
+    CompileWriters shares the uniform snapshot with the compute program.
+    A nil image list skips packing for CPU-only jobs such as offline baking.
+
+func Rasterize(triangles []Triangle, lo, hi matrix.Vec3, dst *image.NRGBA)
+    Rasterize replaces dst with the highest upward-facing surface in [lo,
+    hi] at each texel center. Columns run along +X and rows along +Z. RGB is
+    linear UNORM. Alpha 1..255 represents the inclusive Y interval, with zero
+    for a miss. At equal heights the first triangle wins.
+
+func RasterizeIndexed(count int, get func(int) *Triangle, lo, hi matrix.Vec3, dst *image.NRGBA)
+    RasterizeIndexed is Rasterize for indexed meshes. Each triangle is consumed
+    before the next call to get, so callers may reuse a single Triangle.
+
+
+TYPES
+
+type BakePoint struct {
+	UV                                             matrix.Vec2
+	Position, Normal, ObjectPosition, ObjectNormal matrix.Vec3
+	Color                                          matrix.Vec4
+}
+    BakePoint supplies the interpolated triangle attributes at an offline hit.
+    Unlike a terrain page it has no projection camera or height channel.
+
+type BakeSurface struct {
+	Color, Emission, Normal matrix.Vec3
+	ObjectPosition          matrix.Vec3
+	Metallic, Opacity       matrix.Float
+}
+
+type BatchRenderer interface {
+	RenderRVTPages([]RenderPage) error
+}
+    BatchRenderer consumes borrowed slices and triangle pointers synchronously.
+    Before returning it must own all resources needed by queued GPU work and
+    make direct writes visible before receiver reads. If a later CPU patch
+    reclaims a queued slot in the same frame, the later patch must win. On error
+    the CPU replaces the batch in the same physical slots.
+
+type Cache struct {
+	Table, Atlas               *image.NRGBA
+	AtlasChanges, TableChanges []image.Rectangle
+
+	// Has unexported fields.
+}
+    Cache owns a fixed-size physical pool. With a BatchRenderer the CPU Atlas
+    only stages CPU and baked pages. Upload exactly AtlasChanges and publish
+    TableChanges after both those patches and all direct GPU writes.
+
+func New(lo, hi matrix.Vec3, triangles []Triangle) (*Cache, error)
+    New retains the original 32x32 single-layer, exact-residency shader ABI.
+
+func NewRVT(lo, hi matrix.Vec3, triangles []Triangle, config vt.Asset) (*Cache, error)
+    NewRVT enables the self-describing page table and mip fallback.
+
+func (c *Cache) Bake(levels int, materials map[uint64][32]byte) ([]byte, error)
+    Bake rasterizes only the requested coarse levels. Each bordered tile's
+    layers occupy contiguous SVT blocks and can be restored independently.
+
+func (c *Cache) Request(position matrix.Vec3)
+    Request gives a receiver's XZ page priority for the next Update only.
+
+func (c *Cache) RequestPage(mip, x, z int)
+    RequestPage adds one decoded GPU request. Ignore malformed coordinates and
+    duplicate requests before sorting the active set.
+
+func (c *Cache) SetBake(data []byte, materials map[uint64][32]byte) error
+    SetBake retains an immutable product. A writer change drops the reference
+    before it can serve stale pages. Existing unaffected tiles remain valid.
+
+func (c *Cache) SetBatchRenderer(backend BatchRenderer)
+    SetBatchRenderer selects the accelerated renderer for this cache. Explicit
+    CPU assets and unattached caches always use rasterSamples.
+
+func (c *Cache) SetFeedbackID(id uint16)
+    SetFeedbackID fills the reserved metadata texel before the initial upload.
+    Zero keeps CPU-only demand. Legacy tables have no metadata row.
+
+func (c *Cache) SetWriter(key uint64, tris []Triangle) error
+    SetWriter replaces only one contribution. Its old and new footprints include
+    borders at every level. Other resident slots stay untouched. Pass nil to
+    remove a writer. Validate first so failures are atomic.
+
+func (c *Cache) Stats() Stats
+
+func (c *Cache) TakeWriter(key uint64, tris []Triangle) error
+    TakeWriter transfers exclusive ownership of transformed triangles to avoid a
+    second copy of large projected meshes.
+
+func (c *Cache) TakeWriterWithSettings(key uint64, tris []Triangle, w WriterSettings) error
+
+func (c *Cache) Update(eye matrix.Vec3, budget int) bool
+    Update admits up to budget successful page renders. Dirty entries whose turn
+    has not arrived fall back to a resident parent or clear immediately.
+
+func (c *Cache) UsesGPUWriter() bool
+
+type GPUWriter struct {
+	Words       []uint32
+	Unsupported string
+}
+    GPUWriter stores one relocatable word stream per material instance.
+    A nonempty Unsupported explains why the page needs the CPU evaluator.
+
+func (g *GPUWriter) InstructionCount() int
+
+func (g *GPUWriter) Validate() error
+    Validate bounds every index and offset the compute program can follow.
+    The batch renderer calls it once per distinct writer before submission.
+
+type GPUWriterTexture struct {
+	Width, Height, Cols, Rows int
+	Nearest, BaseOnly, Float  bool
+	RGBA8                     []byte
+}
+    GPUWriterTexture describes the same sampled image as the CPU callback.
+    RGBA8 allows a fast copy of mip zero for uncompressed data textures.
+
+type RenderPage struct {
+	Lo, Hi                  matrix.Vec3
+	Triangles               []*Triangle
+	AtlasOffset             image.Point
+	LayerHeight             int
+	Tile, Surface, Extended *image.NRGBA
+}
+    RenderPage describes one full physical tile, including its border. The
+    images supply dimensions only, never storage for the GPU result. Successive
+    enabled layers occupy the same slot one LayerHeight farther down the atlas.
+
+type Sample struct {
+	Position, Normal    matrix.Vec3
+	UV                  matrix.Vec2
+	Color               matrix.Color
+	Roughness, Specular matrix.Float
+	Mask, Displacement  matrix.Float
+}
+    Sample describes one projected surface point. Position and Normal are
+    world-space, Color is linear. A Writer may change elevation via Position.Y.
+
+type Stats struct {
+	Format           string `json:"format"`
+	AtlasBytes       int    `json:"atlasBytes"`
+	Adaptive         bool   `json:"adaptive"`
+	Regions          int    `json:"regions"`
+	RegionCapacity   int    `json:"regionCapacity"`
+	RegionEvictions  int    `json:"regionEvictions"`
+	GPUPages         int    `json:"gpuPages"`
+	DirectPages      int    `json:"directPages"`
+	DirectResident   int    `json:"directResident"`
+	DirectBytes      int    `json:"directBytes"` // uncompressed texel bytes written directly this update
+	CPUPages         int    `json:"cpuPages"`
+	BakedPages       int    `json:"bakedPages"`
+	GPUBatches       int    `json:"gpuBatches"`
+	GPUFallbacks     int    `json:"gpuFallbacks"`
+	GPULoaded        int    `json:"gpuLoaded"` // successful GPU page rasterizations since cache creation
+	GPUError         string `json:"gpuError"`
+	BakedLevels      int    `json:"bakedLevels"`
+	BakedBytes       int    `json:"bakedBytes"`
+	Resident         int    `json:"resident"`
+	Capacity         int    `json:"capacity"`
+	Pending          int    `json:"pending"`
+	Updated          int    `json:"updated"`
+	Evicted          int    `json:"evicted"`
+	Dirty            int    `json:"dirty"`
+	VirtualSide      int    `json:"virtualSide"`
+	PhysicalSide     int    `json:"physicalSide"`
+	TileSize         int    `json:"tileSize"`
+	Border           int    `json:"border"`
+	MipPages         int    `json:"mipPages"`
+	Bytes            int    `json:"bytes"`
+	FeedbackID       int    `json:"feedbackId"`
+	FeedbackRequests int    `json:"feedbackRequests"`
+}
+    Stats captures one cache after its most recent update. Bytes counts the
+    images visible to samplers. The work counters describe that update.
+
+type TextureSample func(uv matrix.Vec2, level matrix.Float) matrix.Vec4
+    TextureSample reads the bound material texture with its own filtering.
+
+type Triangle struct {
+	P         [3]matrix.Vec3
+	Color     [3]matrix.Color
+	Normal    [3]matrix.Vec3
+	UV        [3]matrix.Vec2
+	Writer    Writer
+	GPUWriter *GPUWriter
+	Priority  int16
+}
+    Triangle contains world-space positions and straight, linear vertex colors.
+    Vertex alpha is unused. The page reserves that channel for surface height.
+
+type Writer func(Sample) Sample
+
+func CompileWriter(p *m.RVTProgram, parameter func(string) (any, bool), textures []TextureSample) (Writer, error)
+    CompileWriter snapshots uniforms once per writer. Scratch registers are
+    private to a raster job, even when multiple pages are rasterized at once.
+
+type WriterSettings struct {
+	SortPriority, SkipMips, MinCoverage int
+}
+    WriterSettings affect an entire projected mesh. Minimum coverage is a
+    base-two exponent in texels and, when set, supersedes explicit mip skips.
+
+func (w WriterSettings) Validate() error
+

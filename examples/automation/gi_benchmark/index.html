@@ -1,0 +1,4123 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The official documentation for the Kaiju game engine">
+      
+      
+        <meta name="author" content="Brent Farris">
+      
+      
+      
+      
+      
+      <link rel="icon" href="../../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.5.3, mkdocs-material-9.5.17">
+    
+    
+      
+        <title>Baked GI route benchmark - Kaiju Engine</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.bcfcd587.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.06af60db.min.css">
+      
+      
+
+  
+  
+  
+  
+  <style>:root{--md-annotation-icon:url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M22 12a10 10 0 0 1-10 10A10 10 0 0 1 2 12 10 10 0 0 1 12 2a10 10 0 0 1 10 10m-12 6 6-6-6-6-1.4 1.4 4.6 4.6-4.6 4.6L10 18Z"/></svg>');}</style>
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../../stylesheets/style.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#baked-gi-route-benchmark" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../../.." title="Kaiju Engine" class="md-header__button md-logo" aria-label="Kaiju Engine" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54Z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3V6m0 5h18v2H3v-2m0 5h18v2H3v-2Z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Kaiju Engine
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Baked GI route benchmark
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1M8 13h8v-2H8v2m9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1 0 1.71-1.39 3.1-3.1 3.1h-4V17h4a5 5 0 0 0 5-5 5 5 0 0 0-5-5Z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="red" data-md-color-accent="deep-orange"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h10a5 5 0 0 0 5-5 5 5 0 0 0-5-5m0 8a3 3 0 0 1-3-3 3 3 0 0 1 3-3 3 3 0 0 1 3 3 3 3 0 0 1-3 3Z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="red" data-md-color-accent="deep-orange"  aria-label="Switch to system preference"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Switch to system preference" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h10a5 5 0 0 0 5-5 5 5 0 0 0-5-5M7 15a3 3 0 0 1-3-3 3 3 0 0 1 3-3 3 3 0 0 1 3 3 3 3 0 0 1-3 3Z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var media,input,key,value,palette=__md_get("__palette");if(palette&&palette.color){"(prefers-color-scheme)"===palette.color.media&&(media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']"),palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent"));for([key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      <label class="md-header__button md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z"/></svg>
+      </label>
+      <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11h12Z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41Z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/KaijuEngine/kaiju" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.5.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2023 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81z"/></svg>
+  </div>
+  <div class="md-source__repository">
+    KaijuEngine/kaiju
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+  
+
+<nav class="md-nav md-nav--primary md-nav--integrated" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="Kaiju Engine" class="md-nav__button md-logo" aria-label="Kaiju Engine" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54Z"/></svg>
+
+    </a>
+    Kaiju Engine
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/KaijuEngine/kaiju" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.5.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2023 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81z"/></svg>
+  </div>
+  <div class="md-source__repository">
+    KaijuEngine/kaiju
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../blog/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Blog
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Getting started
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            Getting started
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting_started/start_with_editor/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    With editor
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting_started/start_without_editor/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Without editor
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Kaiju Editor
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            Kaiju Editor
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Stage workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            Stage workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/stage/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stage
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_2" id="__nav_4_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Mesh Terrain workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2">
+            <span class="md-nav__icon md-icon"></span>
+            Mesh Terrain workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/mesh_terrain/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Mesh Terrain
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_3" id="__nav_4_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Lighting workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_3">
+            <span class="md-nav__icon md-icon"></span>
+            Lighting workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/lighting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/lighting/profiles/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Profiles and overrides
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/lighting/sky_and_ao/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sky & AO
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/lighting/shadows/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Shadows and sun
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/lighting/air_and_fog/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Air & fog
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/lighting/materials/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Materials and reflections
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/lighting/camera/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Camera and effects
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/lighting/rays/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Rays (ray tracing)
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Content workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
+            <span class="md-nav__icon md-icon"></span>
+            Content workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/content/workspace/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Content workspace
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/content/reference_viewer/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Reference viewer
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/content/table_of_contents/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Table of contents
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_5" id="__nav_4_5_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Animation workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_5">
+            <span class="md-nav__icon md-icon"></span>
+            Animation workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/animation_paths/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion paths and onion skins
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/motion_fx/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion FX
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_6" id="__nav_4_6_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    VFX (particles) workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_6">
+            <span class="md-nav__icon md-icon"></span>
+            VFX (particles) workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/vfx/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    VFX
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_7" id="__nav_4_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    UI Studio workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_7">
+            <span class="md-nav__icon md-icon"></span>
+            UI Studio workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/ui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI Studio
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/ui_scenarios/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Scenarios and review
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_8" id="__nav_4_8_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Material workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_8">
+            <span class="md-nav__icon md-icon"></span>
+            Material workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/material_studio/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material Studio
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/material_exploration/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visual authoring and exploration
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/material_sculpting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sculpting and masks
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/shading/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Shading
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_9" id="__nav_4_9_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Scripting workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_9">
+            <span class="md-nav__icon md-icon"></span>
+            Scripting workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/scripting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run Lua scripts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/scripting/preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Preview and review changes
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/scripting/recording/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Record Stage actions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/scripting/tools/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use and create tools
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_10" id="__nav_4_10_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Settings workspace
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_10">
+            <span class="md-nav__icon md-icon"></span>
+            Settings workspace
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/settings/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Settings
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_11" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_11" id="__nav_4_11_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Programming
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_11_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_11">
+            <span class="md-nav__icon md-icon"></span>
+            Programming
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/programming/data_binding/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Data Binding
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../editor/plugins/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Plugins
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Kaiju Engine
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            Kaiju Engine
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_1" id="__nav_5_1_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Setup and builds
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_1">
+            <span class="md-nav__icon md-icon"></span>
+            Setup and builds
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/design_goals/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Design goals
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/project_engines/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Choosing a project engine
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/build_from_source/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build from source
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/build_tags/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build tags
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/android/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Android input and storage
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_2" id="__nav_5_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Gameplay
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2">
+            <span class="md-nav__icon md-icon"></span>
+            Gameplay
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/gameplay_components/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Gameplay components
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/stage_references/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stage references
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/struct_ui_reflect_tags/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Inspector field tags
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/physics_constraints/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Physics constraints
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/navigation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Navigation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/automation_navigation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Test navigation with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/visibility/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visibility queries
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/world_markers/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    World markers
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_3" id="__nav_5_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Asset imports
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_3">
+            <span class="md-nav__icon md-icon"></span>
+            Asset imports
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/automation_assets/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Import assets with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/blender_reimport/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Blender reimport
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/fbx_importer/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    FBX importer
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_4" id="__nav_5_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Animation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_4">
+            <span class="md-nav__icon md-icon"></span>
+            Animation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/procedural_animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Procedural animation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/automation_animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animate and test transforms
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/animation_recipes/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion recipes and cue timing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/animation_analysis/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animation checks
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_5" id="__nav_5_5_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Rendering
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_5">
+            <span class="md-nav__icon md-icon"></span>
+            Rendering
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/runtime_drawing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Runtime drawing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/motion/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion graphics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/motion_automation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion automation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/motion_export/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Export Motion from Go
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/motion_performance/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Motion performance
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/render_targets/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Render targets and views
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/lighting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Lighting, atmosphere and camera
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/ray_tracing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Ray tracing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/virtualized_geometry/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Virtualized geometry
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_6" id="__nav_5_6_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Materials
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_6">
+            <span class="md-nav__icon md-icon"></span>
+            Materials
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/material_language/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material language and compiler
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/material_edits/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material graph edits
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/material_runtime/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material runtime
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/material_responses/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Gameplay responses
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/material_quality/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Quality profiles and baking
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/material_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/material_pbr_profile/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Profiling generated PBR
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_7" id="__nav_5_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    VFX (particles)
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_7">
+            <span class="md-nav__icon md-icon"></span>
+            VFX (particles)
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/vfx_gallery/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Effect gallery
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/vfx_production/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a layered effect
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/vfx_direction/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Direct and compare effects
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/vfx_materials/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Materials and textures
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/vfx_gpu_collision/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GPU collisions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/vfx_gpu_events/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GPU event graphs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/vfx_adaptive_lighting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Adaptive lighting
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/vfx_resolution/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Resolution and upsampling
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_8" id="__nav_5_8_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    UI
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_8">
+            <span class="md-nav__icon md-icon"></span>
+            UI
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/ui/kui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Native documents
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/ui/foundation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI Studio architecture
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/automation_ui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Author layouts with Lua
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/ui_checks/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Verify UI scenarios
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/ui_variations/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI proposals and protections
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/fonts/building_fonts/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Building new fonts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_8_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_8_7" id="__nav_5_8_7_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    HTML and CSS
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_8_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_8_7">
+            <span class="md-nav__icon md-icon"></span>
+            HTML and CSS
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/ui/writing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Writing layouts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/ui/preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Preview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/ui/go_access/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Go access
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/ui/html_attributes/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    HTML attributes
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_9" id="__nav_5_9_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Automation and testing
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_9">
+            <span class="md-nav__icon md-icon"></span>
+            Automation and testing
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/automation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Lua automation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/automation_mcp/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    MCP and gameplay testing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/visual_regression/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visual and performance regression tests
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_10" id="__nav_5_10_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Debugging
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_10">
+            <span class="md-nav__icon md-icon"></span>
+            Debugging
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/live_game_preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Live game preview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/entity_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Entity diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/audio_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Audio diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/vulkan_validation_layers/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Vulkan validation layers
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/crash_reporting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Desktop crash reporting
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_11" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_11" id="__nav_5_11_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Performance
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_11_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_11">
+            <span class="md-nav__icon md-icon"></span>
+            Performance
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/performance_profiling/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Performance profiling
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/jungle_ruins_benchmark/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Jungle Ruins benchmark
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../engine/jungle_ruins_gpu_profile/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Jungle Ruins GPU profile
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    API
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Community
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            Community
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://github.com/KaijuEngine/kaiju" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GitHub
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://twitter.com/ShieldCrush" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Creator X
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://discord.gg/8rFPEu8U52" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Discord
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+  
+  
+
+
+<h1 id="baked-gi-route-benchmark">Baked GI route benchmark</h1>
+<p>Run in a fresh project on each engine revision. Keep the editor executable, source checkout, SPIR-V and exported material programs on the same revision. The examples use Windows, PowerShell 7.4 or newer, Go and Vulkan. Start at the checkout root. Substitute an unused application ID for each installation.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nv">$dir</span> <span class="p">=</span> <span class="s1">&#39;.\docs\examples\automation\gi_benchmark&#39;</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nv">$project</span> <span class="p">=</span> <span class="s1">&#39;.cache\gi-bench\Outdoor&#39;</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="p">&amp;</span> <span class="s2">&quot;$dir\setup.ps1&quot;</span> <span class="n">-Project</span> <span class="nv">$project</span> <span class="n">-ApplicationId</span> <span class="n">com</span><span class="p">.</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">giprobe</span><span class="p">.</span><span class="n">benchmark</span><span class="p">.</span><span class="n">outdoor</span> <span class="n">-Repeats</span> <span class="n">4</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">build</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-release</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="p">&amp;</span> <span class="s2">&quot;$dir\desktop.ps1&quot;</span> <span class="n">-Project</span> <span class="nv">$project</span> <span class="n">-Adapters</span> <span class="s1">&#39;1002:164e&#39;</span><span class="p">,</span><span class="s1">&#39;10de:2702&#39;</span>
+</span></code></pre></div>
+<p>Choose the Vulkan vendor and device IDs actually installed. The script checks them against the running game. Each adapter gets a new results directory under the generated project. Select the GPU manually with <code>KAIJU_GPU_ID</code> for a visible run. The game writes under <code>KAIJU_GI_RESULTS</code> or defaults to <code>benchmark</code> in its working directory. It exits automatically.</p>
+<p>Use the default <code>-Presentation auto</code> for the primary run. To diagnose a frame rate near display refresh, rerun the same game with <code>-Presentation immediate</code> on Windows. This requests unsynchronized presentation and may tear. The driver can fall back to another policy. Check each run's <code>Presentation</code> field for the active policy. <code>WallOver25MS</code> counts update intervals longer than 1.5 frames at 60 Hz. Run one game at a time after finishing all builds. Keep resolution, window mode and display configuration fixed.</p>
+<p>The setup script refuses an existing directory. It validates the blank project, saves two editable PBR graphs through Material Studio, changes and reopens the Plaster roughness at 0.62 and 0.82, then saves the Stage and its Lighting settings. It bakes the Stage and an Android override in separate operations and validates again. CPU is the default with 32 samples, one bounce, seed 42 and budgets of 32 MiB and 8 MiB respectively. Use <code>-Backend compute</code>, <code>hardware</code> or <code>auto</code> to exercise another baker. To measure an older checkout, point <code>-Editor</code> to its matching binary, run from that checkout and pass <code>-Baseline</code> to omit GI commands and components.</p>
+<h2 id="scenes">Scenes</h2>
+<ul>
+<li>The default outdoor route crosses two overlapping volumes under a masked canopy. The banks are Mesh Terrain, the ground is an editable walkway and the white sphere moves across the red wall. The floor has a deliberate exclusion below it.</li>
+<li>Pass <code>-Scene hall -Lamps 1</code> and <code>-Scene hall -Lamps 100</code> on two separate projects. A density volume pins refinement over all fixtures. Compare the probe counts, bytes and live light counts, then check the Mixed spotlight, metallic moving sphere and shadow atlas. The live run restores the fixtures as real-time direct lights.</li>
+<li>Pass <code>-Scene room</code> for the sealed cell, red wall and a separate passage with a moving door. The sphere travels past the coverage edge. Generate a second project using <code>-Scene room -PanelOff</code> for the control. From <code>src</code>, run <code>go run ../docs/examples/automation/gi_benchmark/compare/main.go ROOM_DIR CONTROL_DIR</code> with both absolute paths. The comparison reads the verified Stage products through the CPU reference sampler and checks 60 covered points against 1% of the exposed reference patch's linear red change.</li>
+</ul>
+<p>The Route camera and moving meshes have inspectable <code>bench.Route</code> and <code>bench.Move</code> components. Move their linked end markers to change the path. Adjust Repeats on Route. The path interpolates by frame and returns to its origin. Save Stage and bake again after changing static inputs. The scripts only create benchmark content in the new project.</p>
+<h2 id="webgpu">WebGPU</h2>
+<p>Create a fresh project with the setup script above, then run the following
+from the checkout root with Python Playwright and Edge installed.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">build</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-target</span> <span class="n">web</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="n">python</span> <span class="s2">&quot;$dir/web.py&quot;</span> <span class="s2">&quot;$project/build/web&quot;</span> <span class="p">-</span><span class="n">-output</span> <span class="p">.</span><span class="n">cache</span><span class="p">/</span><span class="n">web-route</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">python</span> <span class="s2">&quot;$dir/web.py&quot;</span> <span class="s2">&quot;$project/build/web&quot;</span> <span class="p">-</span><span class="n">-output</span> <span class="p">.</span><span class="n">cache</span><span class="p">/</span><span class="n">web-long</span> <span class="p">-</span><span class="n">-width</span> <span class="n">1920</span> <span class="p">-</span><span class="n">-height</span> <span class="n">1080</span> <span class="p">-</span><span class="n">-sustain</span>
+</span></code></pre></div>
+<p>The runner serves the export on loopback, records the adapter returned
+to the game and collects the frame report and a browser screenshot.
+On Windows, pass <code>--adapter-luid HighPart,LowPart</code> with the current
+decimal DXGI adapter ID to request a particular Edge GPU. Check
+<code>WebAdapter</code> in the report. IDs can change across reboots.</p>
+<p>The default 1280×720 run measures no sampling, Automatic, per pixel, per
+vertex and live lights. Each pass measures 300 frames after 120 warmup
+frames. Open the export with <code>?sustain</code> or pass <code>--sustain</code> for one
+uninterrupted 5,400-frame Automatic run over 18 laps. Browser timings are
+wall-clock intervals between game updates. Check the actual raster size,
+95th percentile and frames over 25 ms alongside FPS. A display-capped
+result cannot establish the GPU's maximum throughput.</p>
+<p>For mobile comparisons, record the maximum interval and compare a cooled
+run with a back-to-back run at the same raster size. Keep the full route
+and use the same sampling mode. When GPU timestamps are unavailable the
+route skips the per-frame GPU records and reports that in <code>TimingError</code>.
+Older fixtures kept about 12 MiB of unused timing records alive during a
+5,400-frame Web run, adding work to each garbage collection. Refresh
+<code>src/bench/route.go</code> from this example and rebuild the Web export before
+comparing frame pacing.</p>
+<h2 id="android">Android</h2>
+<p>For a native run leave <strong>Settings → Project → Display → Android render scale</strong> at 0. To test the 60 FPS profile on a separate copy, save 50 before packaging. The equivalent command in an authorized editor or headless session is <code>kaiju.project.set_android_render{percent=50}</code>. Both runs use the same probe product. Compare the recorded <code>Raster</code> and <code>Extent</code> fields and inspect HUD readability when choosing a scale for a game.</p>
+<p>Set <code>$ndk</code> to a local NDK directory under the Android SDK and <code>$jdk</code> to a compatible JDK (tested with JDK 21 and NDK 27). The wrapper invokes the normal project Android builder. Starting with tracked template files avoids copying machine-specific Gradle and CMake caches from a working checkout.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nv">$game</span> <span class="p">=</span> <span class="p">(</span><span class="nb">Resolve-Path</span> <span class="nv">$project</span><span class="p">).</span><span class="n">Path</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nv">$output</span> <span class="p">=</span> <span class="p">(</span><span class="nb">New-Item</span> <span class="n">-ItemType</span> <span class="n">Directory</span> <span class="s2">&quot;$game\apk&quot;</span><span class="p">).</span><span class="n">FullName</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="nv">$template</span> <span class="p">=</span> <span class="p">(</span><span class="nb">New-Item</span> <span class="n">-ItemType</span> <span class="n">Directory</span> <span class="s2">&quot;$game\build\android&quot;</span><span class="p">).</span><span class="n">FullName</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">git</span> <span class="n">archive</span> <span class="n">-o</span> <span class="s2">&quot;$output/template.tar&quot;</span> <span class="n">HEAD</span><span class="p">:</span><span class="n">src</span><span class="p">/</span><span class="n">editor</span><span class="p">/</span><span class="n">project_templates</span><span class="p">/</span><span class="n">android</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">tar</span> <span class="n">-xf</span> <span class="s2">&quot;$output/template.tar&quot;</span> <span class="n">-C</span> <span class="nv">$template</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="nb">Push-Location</span> <span class="n">src</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="k">try</span> <span class="p">{</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="n">go</span> <span class="n">run</span> <span class="n">-tags</span><span class="p">=</span><span class="s2">&quot;editor,rawsrc,filedrop,debug&quot;</span> <span class="s2">&quot;..\$dir\android.go&quot;</span> <span class="nv">$game</span> <span class="nv">$ndk</span> <span class="nv">$jdk</span> <span class="nv">$output</span> <span class="n">debug</span>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="p">}</span> <span class="k">finally</span> <span class="p">{</span>
+</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>    <span class="nb">Pop-Location</span>
+</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>Use a debuggable APK to collect app-private captures. A release APK uses the separate release packaging gate and requires signing to install. Confirm the exact device and that the application ID is unused before installing. Keep the screen unlocked and the same pane active for the entire run. No system display or power settings need to change.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">adb</span> <span class="n">devices</span> <span class="n">-l</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="nv">$id</span> <span class="p">=</span> <span class="p">(</span><span class="nb">Get-Content</span> <span class="n">-Raw</span> <span class="s2">&quot;$game/database/project.json&quot;</span> <span class="p">|</span> <span class="nb">ConvertFrom-Json</span><span class="p">).</span><span class="n">Android</span><span class="p">.</span><span class="n">ApplicationId</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="nv">$serial</span> <span class="p">=</span> <span class="nb">Read-Host</span> <span class="s1">&#39;Device serial&#39;</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="nv">$existing</span> <span class="p">=</span> <span class="n">adb</span> <span class="n">-s</span> <span class="nv">$serial</span> <span class="n">shell</span> <span class="n">pm</span> <span class="n">list</span> <span class="n">packages</span> <span class="nv">$id</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="k">if</span> <span class="p">(</span><span class="nv">$LASTEXITCODE</span> <span class="o">-or</span> <span class="nv">$existing</span><span class="p">)</span> <span class="p">{</span> <span class="k">throw</span> <span class="s1">&#39;Choose an unused ID and verify the device&#39;</span> <span class="p">}</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="n">adb</span> <span class="n">-s</span> <span class="nv">$serial</span> <span class="n">install</span> <span class="p">-</span><span class="n">-no-incremental</span> <span class="s2">&quot;$output/app-debug.apk&quot;</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="k">if</span> <span class="p">(</span><span class="nv">$LASTEXITCODE</span><span class="p">)</span> <span class="p">{</span> <span class="k">throw</span> <span class="s1">&#39;Install failed&#39;</span> <span class="p">}</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="n">adb</span> <span class="n">-s</span> <span class="nv">$serial</span> <span class="n">shell</span> <span class="n">am</span> <span class="nb">start </span><span class="n">-W</span> <span class="n">-n</span> <span class="s2">&quot;$id/$id.MainActivity&quot;</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="c"># After the app exits, retrieve only this test app&#39;s data.</span>
+</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="k">foreach</span> <span class="p">(</span><span class="nv">$file</span> <span class="k">in</span> <span class="s1">&#39;report.json&#39;</span><span class="p">,</span><span class="s1">&#39;baked.png&#39;</span><span class="p">,</span><span class="s1">&#39;no-sample.png&#39;</span><span class="p">,</span><span class="s1">&#39;live.png&#39;</span><span class="p">)</span> <span class="p">{</span>
+</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>    <span class="n">adb</span> <span class="n">-s</span> <span class="nv">$serial</span> <span class="n">exec-out</span> <span class="n">run</span><span class="o">-as</span> <span class="nv">$id</span> <span class="nb">cat </span><span class="s2">&quot;files/benchmark/$file&quot;</span> <span class="p">&gt;</span> <span class="s2">&quot;$output/$file&quot;</span>
+</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>For a pre-GI build collect <code>baseline.png</code> and <code>report.json</code>. During a multi-run test, <code>progress.json</code> records completed rounds if the app is interrupted. Only the final report indicates completion. Remove the new test package after collecting the data.</p>
+<h2 id="reading-the-report">Reading the report</h2>
+<p>Each mode warms for 120 frames, measures the same 300-frame path and waits 48 frames for timestamp readback before capturing the first iteration. The order reverses every round. Compare matching iterations. Subtract the median GPU time of <strong>no-sample</strong> from <strong>baked</strong> to isolate sampling at the same live light count. Compare <strong>baked</strong> with <strong>live</strong> for overall cost. <code>WallMS</code> measures game update intervals and includes presentation waits. It cannot isolate CPU cost. <code>GPUMS</code> measures the whole GPU frame and <code>OpaqueMS</code> the opaque passes. Missing, dropped or discontinuous timestamps produce a timing error and no GPU result. Never substitute wall time for a missing GPU sample.</p>
+<p>Check the top-level error, each capture and timing error, the actual adapter, swapchain and scene extents. Verify steady-state upload peaks are zero, ray dispatch is false and probe resources are active in both sampled and unsampled baked runs. <code>BufferBytes</code> is the resident GPU allocation. Account separately for the matching decoded CPU field. Probe statistics reset when the field is disabled, so zeroed counts in <strong>live</strong> are unavailable diagnostics. Timing under simultaneous builds or varying thermals needs independent confirmation.</p>
+<p>On Windows, <code>ProcessMSPerFrame</code> sums kernel and user time across game process threads over the measured interval and divides by 300. The process clock resolution, scheduling and driver workload limit precision. Treat small differences from a single run as inconclusive. Other platforms leave this metric empty.</p>
+<h2 id="radeon-automatic-presentation-retest">Radeon automatic presentation retest</h2>
+<p>On Windows, the Ryzen 9 7900X integrated Radeon (<code>1002:164e</code>) listed Immediate, FIFO and FIFO Relaxed in that order. The selector in <code>5004da663</code> chose Immediate. Commit <code>d155f4fd8</code> added explicit presentation preferences for <a href="https://github.com/KaijuEngine/kaiju/issues/894">issue 894</a> and changed Auto to choose FIFO on this surface.</p>
+<p>The pre-probe terrain renderer at <code>df1c38005</code> reproduced the timeout on Vulkan driver 2.0.353 after a Windows restart. Use <code>setup.ps1 -Baseline -Repeats 9</code> with that checkout and the current route component. Six 300-frame rounds completed at 60.19–60.20 FPS under FIFO. Round seven stalled for 33.48 seconds and stopped producing GPU timestamps. Windows logged a watchdog reset. Restoring only the old Auto fallback in that build selected Immediate and passed nine rounds with an identical capture. A 36-round repeat measured 134.39–136.13 FPS with all 10,800 timestamps. This isolates a change in exposure to the timeout. The underlying FIFO hang remains unresolved.</p>
+<p>Vulkan Auto now prefers Mailbox, then Immediate, then FIFO on all devices. Immediate can tear. Explicit VSync and the explicit Mailbox fallback still use FIFO. The desktop script rejects runs with logged device loss or incomplete GPU timings.</p>
+<p>The current Windows GI build requested Auto at 1280 × 720. The Radeon selected Immediate and used vertex probe sampling. All 15 standard runs had 300 consecutive timestamps apiece. Baked mode averaged 132.61–133.31 FPS outdoors, 156.42 FPS with one lamp and 156.62 FPS with 100 lamps. The 100-lamp live control ran at 45.09 FPS. A separate 7,200-frame baked run repeated the 300-frame outdoor path without pausing between loops. It averaged 132.92 FPS with an 8.92 ms p95 update interval and a 12.03 ms maximum.</p>
+<p>A second baked run measured 18,000 consecutive frames at 132.84 FPS. The p95 update interval was 9.14 ms. One interval exceeded 16.67 ms and reached 16.83 ms. Both sustained tests used one 120-frame warmup and one final 48-frame readback period. To reproduce them in an isolated fixture, set <code>frames</code> to the desired count, use only baked mode and one repetition, and keep both motion paths on a 300-frame cycle by using <code>frame %= 300</code> and <code>min(frame, 300-frame) / 150</code> with floating-point division in <code>path.place</code>. The same binaries on the RTX 4080 SUPER selected Mailbox and completed all 15 standard runs and the 7,200-frame test. No new Windows watchdog reports appeared during the final suite.</p>
+<h3 id="earlier-diagnostics">Earlier diagnostics</h3>
+<p>Windows reported GPU watchdog timeouts on the Ryzen 9 7900X integrated Radeon (<code>1002:164e</code>, Vulkan driver 2.0.331). Vulkan reported device loss at different calls, including image acquisition and queue submission. Waiting for graphics completion before presenting and waiting for acquisition on the CPU both failed to prevent it. Neither wait is in the renderer.</p>
+<p>Disabling driver optimization for affected Studio material pipelines completed a 7,200-frame outdoor test at 60.01 FPS, with nine intervals over 25 ms. It also reduced the 100-lamp live control to 16.26 FPS. A variant restoring optimization for local lights recovered 42.96 FPS in the live hall but lost the device on the next outdoor test. Both experiments were removed.</p>
+<p>The separate pixel-sampling outdoor test also failed with device loss. Automatic sampling still uses the vertex path on this GPU. The renderer now retains the first device-loss error, stops submitting frames and rejects subsequent screenshot requests. Recreating a lost Vulkan device in a running game remains unsupported.</p>
+<h2 id="earlier-desktop-verification-with-automatic-sampling">Earlier desktop verification with automatic sampling</h2>
+<p>Fresh Windows release builds used the same Vulkan adapters, 1280 × 720 scene and swapchain, performance preset, cameras and routes as the initial tests below. The AMD integrated GPU used vertex sampling. The RTX 4080 SUPER used pixel sampling. The report confirmed <code>Probes.VertexSampling</code> in every run. Both retained the Mixed spotlight and one local shadow face in the halls.</p>
+<p>Times are in milliseconds per frame. The first three numeric columns give median GPU time. Sampling is the paired increase from no sampling to baked. The remaining columns describe baked mode. Each outdoor value is the median across three successful passes after the final directional shadow offset change. Each hall used one pass per mode before that change and contains no directional light. All 300 timestamps in each reported pass were consecutive with no probe uploads after warmup or runtime ray dispatch.</p>
+<table>
+<thead>
+<tr>
+<th>GPU and scene</th>
+<th style="text-align: right;">No sampling</th>
+<th style="text-align: right;">Baked</th>
+<th style="text-align: right;">Live</th>
+<th style="text-align: right;">Sampling</th>
+<th style="text-align: right;">GPU p95</th>
+<th style="text-align: right;">CPU</th>
+<th style="text-align: right;">Wall p95</th>
+<th style="text-align: right;">FPS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AMD, outdoor, Immediate</td>
+<td style="text-align: right;">7.624</td>
+<td style="text-align: right;">7.972</td>
+<td style="text-align: right;">8.259</td>
+<td style="text-align: right;">0.371</td>
+<td style="text-align: right;">8.561</td>
+<td style="text-align: right;">0.52</td>
+<td style="text-align: right;">9.03</td>
+<td style="text-align: right;">123.86</td>
+</tr>
+<tr>
+<td>RTX, outdoor, Mailbox</td>
+<td style="text-align: right;">0.257</td>
+<td style="text-align: right;">0.298</td>
+<td style="text-align: right;">0.268</td>
+<td style="text-align: right;">0.041</td>
+<td style="text-align: right;">0.315</td>
+<td style="text-align: right;">0.16</td>
+<td style="text-align: right;">0.54</td>
+<td style="text-align: right;">3,181</td>
+</tr>
+<tr>
+<td>AMD, 1 lamp</td>
+<td style="text-align: right;">6.923</td>
+<td style="text-align: right;">7.193</td>
+<td style="text-align: right;">6.994</td>
+<td style="text-align: right;">0.270</td>
+<td style="text-align: right;">7.740</td>
+<td style="text-align: right;">1.67</td>
+<td style="text-align: right;">20.94</td>
+<td style="text-align: right;">60.18</td>
+</tr>
+<tr>
+<td>AMD, 100 lamps</td>
+<td style="text-align: right;">6.833</td>
+<td style="text-align: right;">7.155</td>
+<td style="text-align: right;">23.360</td>
+<td style="text-align: right;">0.322</td>
+<td style="text-align: right;">7.743</td>
+<td style="text-align: right;">1.67</td>
+<td style="text-align: right;">17.44</td>
+<td style="text-align: right;">60.17</td>
+</tr>
+<tr>
+<td>RTX, 1 lamp</td>
+<td style="text-align: right;">0.117</td>
+<td style="text-align: right;">0.150</td>
+<td style="text-align: right;">0.116</td>
+<td style="text-align: right;">0.034</td>
+<td style="text-align: right;">0.163</td>
+<td style="text-align: right;">0.47</td>
+<td style="text-align: right;">1.11</td>
+<td style="text-align: right;">1,455</td>
+</tr>
+<tr>
+<td>RTX, 100 lamps</td>
+<td style="text-align: right;">0.118</td>
+<td style="text-align: right;">0.156</td>
+<td style="text-align: right;">0.348</td>
+<td style="text-align: right;">0.038</td>
+<td style="text-align: right;">0.169</td>
+<td style="text-align: right;">0.31</td>
+<td style="text-align: right;">1.15</td>
+<td style="text-align: right;">1,330</td>
+</tr>
+</tbody>
+</table>
+<p>Both GPUs met their sampling and average throughput targets in the reported runs. The AMD outdoor test used <code>-Presentation immediate</code> and delivered 123.86–124.66 FPS, with no measured baked update interval over 25 ms. The RTX used Mailbox. FPS measures game throughput, which can exceed the number of frames displayed.</p>
+<p>Two AMD outdoor attempts with automatic presentation failed during swapchain image acquisition with <code>VK_ERROR_DEVICE_LOST</code>. The first stalled and then crashed. The isolated retry captured all three modes before reporting device loss after 61 seconds. The harness stopped that process. Neither attempt produced a complete timing report. Before the final grazing-angle shadow offset, automatic presentation selected FIFO and delivered 60.20, 60.20 and 60.19 FPS on the same route. See the Radeon retest above for subsequent results.</p>
+<p>The AMD one-lamp run had four baked update intervals over 25 ms. The 100-lamp live run averaged 41.94 FPS on AMD with 2.29 ms of process CPU time per frame. On RTX it averaged 939 FPS with 0.63 ms of process CPU time. CPU and wall time are sensitive to scheduling, particularly during concurrent builds.</p>
+<p>All three fresh projects passed saved validation with two editable materials each. Both AMD hall captures matched the corresponding editor production PNGs exactly. The outdoor comparison showed small shadow differences. In the 100-lamp hall, enabling probe sampling raised mean tone-mapped RGB by about 55 levels on the floor and 48 on the rear wall on both GPUs. Vertex interpolation softened transitions at the red partition and left darker gradients near wall joints. This visual check used the same interior image patches and an 8-bit scale.</p>
+<p>Field allocations were unchanged at 431,792 GPU bytes outdoors and 368,784 in the halls. The matched control keeps subdivided receiver geometry resident across modes. The sampling column therefore excludes mesh refinement costs. Compare total GPU times as well when budgeting for the feature.</p>
+<h2 id="initial-desktop-verification-with-pixel-sampling">Initial desktop verification with pixel sampling</h2>
+<p>Windows release builds used the performance lighting preset, Vulkan, 1280 × 720 scene and swapchain, fixed exposure and disabled ray tracing. All modes captured 300 consecutive GPU timestamps. The table reports median frame GPU time in milliseconds. For the outdoor route each entry is a median across three iterations. Sampling cost is the median of the paired differences. FPS and GPU p95 are for baked mode.</p>
+<table>
+<thead>
+<tr>
+<th>GPU and scene</th>
+<th style="text-align: right;">No sampling</th>
+<th style="text-align: right;">Baked</th>
+<th style="text-align: right;">Live</th>
+<th style="text-align: right;">Sampling cost</th>
+<th style="text-align: right;">GPU p95</th>
+<th style="text-align: right;">FPS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AMD Radeon integrated 1002:164e, outdoor</td>
+<td style="text-align: right;">7.234</td>
+<td style="text-align: right;">9.088</td>
+<td style="text-align: right;">7.754</td>
+<td style="text-align: right;">1.875</td>
+<td style="text-align: right;">10.004</td>
+<td style="text-align: right;">58–60</td>
+</tr>
+<tr>
+<td>RTX 4080 SUPER 10de:2702, outdoor</td>
+<td style="text-align: right;">0.270</td>
+<td style="text-align: right;">0.318</td>
+<td style="text-align: right;">0.282</td>
+<td style="text-align: right;">0.048</td>
+<td style="text-align: right;">0.344</td>
+<td style="text-align: right;">358–407</td>
+</tr>
+<tr>
+<td>AMD, 1 lamp</td>
+<td style="text-align: right;">5.954</td>
+<td style="text-align: right;">7.483</td>
+<td style="text-align: right;">6.242</td>
+<td style="text-align: right;">1.529</td>
+<td style="text-align: right;">8.162</td>
+<td style="text-align: right;">60</td>
+</tr>
+<tr>
+<td>AMD, 100 lamps</td>
+<td style="text-align: right;">5.914</td>
+<td style="text-align: right;">7.452</td>
+<td style="text-align: right;">19.535</td>
+<td style="text-align: right;">1.538</td>
+<td style="text-align: right;">8.064</td>
+<td style="text-align: right;">60</td>
+</tr>
+<tr>
+<td>RTX, 1 lamp</td>
+<td style="text-align: right;">0.116</td>
+<td style="text-align: right;">0.154</td>
+<td style="text-align: right;">0.121</td>
+<td style="text-align: right;">0.039</td>
+<td style="text-align: right;">0.170</td>
+<td style="text-align: right;">575</td>
+</tr>
+<tr>
+<td>RTX, 100 lamps</td>
+<td style="text-align: right;">0.116</td>
+<td style="text-align: right;">0.156</td>
+<td style="text-align: right;">0.354</td>
+<td style="text-align: right;">0.039</td>
+<td style="text-align: right;">0.170</td>
+<td style="text-align: right;">539</td>
+</tr>
+</tbody>
+</table>
+<p>The AMD route missed the 0.75 ms target and did not consistently reach 60 FPS. The RTX route met the 0.5 ms and 120 FPS targets. Outdoor baked wall-time p95 varied between 21.1 and 27.1 ms on AMD and 7.5 and 8.5 ms on RTX. Concurrent builds affected wall time. The editor production camera and game showed matching terrain, masked canopy, shadows and red bounce, with minor shadow differences. Five outdoor regions used 431,792 GPU bytes plus the decoded CPU copy.</p>
+<p>In the halls, one run per mode used identical four-region layouts with 11,520 probes and 368,784 GPU bytes. Both retained one live Mixed spotlight and one local shadow face. The metallic sphere retained a highlight. Baking 100 fixtures reduced GPU time compared with running them live, while baking a single fixture cost more. The 100-lamp CPU averages for baked and live were 1.46 and 1.56 ms on AMD and 0.16 and 0.57 ms on RTX. The benchmark recorded no steady-state field uploads or ray dispatch. It does not instrument every per-light CPU update.</p>
+<p>The room's exposed red change was 0.51462 with no measured change at the 60 sealed samples. All five saved projects validated with two editable graphs out of two. Changing Route repeats from one to two and back survived separate saves and reopens. Packaged runs produced six and then three mode results. These checks used headless authoring operations. They do not cover every interactive inspector control, motion frame or lighting seam.</p>
+<p>All fixtures intentionally exclude the area below the floor, so the editor warns about excluded probes. The outdoor lantern's range also extends beyond probe coverage. Inspect that boundary when changing the route.</p>
+<h2 id="surface-duo-2-with-automatic-sampling">Surface Duo 2 with automatic sampling</h2>
+<p>The Adreno 660 used the vertex path with the original baked fields and the performance lighting preset. Both Android debug profiles presented to the same 1344 × 1892 pane using Vulkan Mailbox. Native used 1344 × 1892 internally. The 50% profile used 672 × 946, a quarter as many pixels, including the HUD. The camera, shadow range, light list and game content stayed fixed between scales. Each outdoor value is the median of three runs per mode. Each hall has one run per mode. Each run used 120 warmup frames and 300 consecutive timestamped frames.</p>
+<p>Times are milliseconds. Sampling is the paired GPU difference between baked and no sampling with the same geometry. Comparing to the baseline below also includes the cost of refining coarse geometry and correcting directional shadows. FPS measures game frame throughput. The 90 Hz display can show at most 90 distinct frames per second.</p>
+<table>
+<thead>
+<tr>
+<th>Scene</th>
+<th style="text-align: right;">Scale</th>
+<th style="text-align: right;">No sampling GPU</th>
+<th style="text-align: right;">Baked GPU</th>
+<th style="text-align: right;">Live GPU</th>
+<th style="text-align: right;">Sampling</th>
+<th style="text-align: right;">Baked wall p95</th>
+<th style="text-align: right;">Baked FPS</th>
+<th style="text-align: right;">Live FPS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Outdoor</td>
+<td style="text-align: right;">100%</td>
+<td style="text-align: right;">45.82</td>
+<td style="text-align: right;">47.06</td>
+<td style="text-align: right;">52.49</td>
+<td style="text-align: right;">1.24</td>
+<td style="text-align: right;">50.05</td>
+<td style="text-align: right;">21.48</td>
+<td style="text-align: right;">19.34</td>
+</tr>
+<tr>
+<td>Outdoor</td>
+<td style="text-align: right;">50%</td>
+<td style="text-align: right;">13.30</td>
+<td style="text-align: right;">13.83</td>
+<td style="text-align: right;">15.20</td>
+<td style="text-align: right;">0.53</td>
+<td style="text-align: right;">14.60</td>
+<td style="text-align: right;">73.40</td>
+<td style="text-align: right;">66.97</td>
+</tr>
+<tr>
+<td>Hall, 1 lamp</td>
+<td style="text-align: right;">100%</td>
+<td style="text-align: right;">31.97</td>
+<td style="text-align: right;">33.53</td>
+<td style="text-align: right;">35.73</td>
+<td style="text-align: right;">1.56</td>
+<td style="text-align: right;">35.57</td>
+<td style="text-align: right;">29.71</td>
+<td style="text-align: right;">27.92</td>
+</tr>
+<tr>
+<td>Hall, 1 lamp</td>
+<td style="text-align: right;">50%</td>
+<td style="text-align: right;">8.72</td>
+<td style="text-align: right;">9.22</td>
+<td style="text-align: right;">9.71</td>
+<td style="text-align: right;">0.51</td>
+<td style="text-align: right;">9.66</td>
+<td style="text-align: right;">108.25</td>
+<td style="text-align: right;">103.03</td>
+</tr>
+<tr>
+<td>Hall, 100 lamps</td>
+<td style="text-align: right;">100%</td>
+<td style="text-align: right;">31.91</td>
+<td style="text-align: right;">33.58</td>
+<td style="text-align: right;">220.13</td>
+<td style="text-align: right;">1.67</td>
+<td style="text-align: right;">35.60</td>
+<td style="text-align: right;">29.66</td>
+<td style="text-align: right;">4.61</td>
+</tr>
+<tr>
+<td>Hall, 100 lamps</td>
+<td style="text-align: right;">50%</td>
+<td style="text-align: right;">8.71</td>
+<td style="text-align: right;">9.24</td>
+<td style="text-align: right;">60.93</td>
+<td style="text-align: right;">0.53</td>
+<td style="text-align: right;">9.76</td>
+<td style="text-align: right;">108.07</td>
+<td style="text-align: right;">16.50</td>
+</tr>
+</tbody>
+</table>
+<p>The native outdoor sampling cost fell about 96% from 31.50 ms. The native scene still exceeded the 16.67 ms budget with sampling disabled. All three scenes met both the 60 FPS and 1 ms sampling goals at 50%. Outdoor baked runs at 50% measured 73.62, 73.33 and 73.40 FPS. No measured baked interval in those three runs exceeded 16.67 ms. All six tests reported zero steady-state field uploads and no ray dispatches. Native live lighting in the 100-lamp hall slowed from 195.24 to 220.13 ms. The live path and the costs of rendering fine geometry deserve separate profiling.</p>
+<p>The vertex path preserved the red bounce, the light on the hall floor and rear wall, and the sphere highlight. Changes are visible at wall joints and near the red partition where gradients are softer. Check a game's HUD, narrow openings and high-frequency normal maps before selecting the resolution and sampling mode.</p>
+<h3 id="directional-shadow-verification">Directional shadow verification</h3>
+<p>The Studio opaque preset could retain an opacity output, bypassing the former early-depth-only receiver correction. The shared PBR filter now compares the receiver depth at each actual shadow texel. A projected normal offset of up to one texel handles faces nearly parallel to the light. Performance mode still uses one gather.</p>
+<p>Repeat the five poses below. At frame 115, compare each baked capture with its matching directional-shadows-off control, keeping the spotlight shadow enabled. Inside the sphere, sample every second pixel starting at (905, 1180), stopping before (1255, 1440). Count pixels where the mean of the three 8-bit color channels falls by more than three levels. The count went from 3,060 of 22,750 to zero. The rings also disappeared from the center with probe sampling disabled. The slatted canopy and the ball still cast shadows. This check covers the measured region and poses only.</p>
+<h2 id="surface-duo-2-baseline">Surface Duo 2 baseline</h2>
+<p>Android API 32 debug APKs ran on the Adreno 660 using Vulkan (driver 2149654528). The Duo was open at 2754 × 1892 and 90 Hz. The game occupied one portrait pane. Both the scene and swapchain measured 1344 × 1892. These measurements use the performance lighting preset with fixed exposure and ray tracing disabled.</p>
+<p>Each pass had 120 warmup frames and 300 measured frames with consecutive GPU timestamps. Outdoor values are medians across three passes per mode, with the mode order reversed in the second round. Each hall used one pass per mode. GPU times are in milliseconds. The sampling column uses paired differences with the same light list. The last two columns give average delivered FPS for each mode, using the median of the three averages outdoors.</p>
+<table>
+<thead>
+<tr>
+<th>Scene</th>
+<th style="text-align: right;">No sampling</th>
+<th style="text-align: right;">Baked</th>
+<th style="text-align: right;">Live</th>
+<th style="text-align: right;">Sampling</th>
+<th style="text-align: right;">Baked GPU p95</th>
+<th style="text-align: right;">Baked FPS</th>
+<th style="text-align: right;">Live FPS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Outdoor</td>
+<td style="text-align: right;">44.68</td>
+<td style="text-align: right;">76.17</td>
+<td style="text-align: right;">51.64</td>
+<td style="text-align: right;">31.50</td>
+<td style="text-align: right;">85.99</td>
+<td style="text-align: right;">13.14</td>
+<td style="text-align: right;">19.37</td>
+</tr>
+<tr>
+<td>Hall, 1 lamp</td>
+<td style="text-align: right;">29.47</td>
+<td style="text-align: right;">46.76</td>
+<td style="text-align: right;">33.11</td>
+<td style="text-align: right;">17.29</td>
+<td style="text-align: right;">51.52</td>
+<td style="text-align: right;">21.15</td>
+<td style="text-align: right;">30.16</td>
+</tr>
+<tr>
+<td>Hall, 100 lamps</td>
+<td style="text-align: right;">29.42</td>
+<td style="text-align: right;">46.71</td>
+<td style="text-align: right;">195.24</td>
+<td style="text-align: right;">17.29</td>
+<td style="text-align: right;">51.44</td>
+<td style="text-align: right;">21.17</td>
+<td style="text-align: right;">5.16</td>
+</tr>
+</tbody>
+</table>
+<p>The original pilot APK ran at 22.12 FPS with a median GPU time of 44.72 ms. It used a different outdoor scene and shadow setup. The comparisons above use controls within each current APK.</p>
+<p>The outdoor baked passes delivered 13.17, 13.14 and 13.13 FPS. The median opaque pass rose from 34.07 to 65.55 ms when sampling was enabled. The five regions used 863,584 bytes for CPU and GPU payloads combined. Both halls used 737,568 bytes across four regions and kept one live Mixed spotlight with one shadow face. There were no steady-state probe uploads, runtime ray dispatches or missing capture files.</p>
+<p>Only the memory target of 8 MiB passed. Baking 100 lamps cut median GPU frame time by 76%, but all three baked scenes missed 30 FPS and the 1 ms sampling target. Even with sampling disabled, the outdoor GPU time exceeded the 33.33 ms frame budget. The APKs used debug builds and rendered more pixels than the Windows runs. Profile a release build at the intended game resolution before choosing defaults.</p>
+<h3 id="close-up-shadow-diagnostic-before-the-fix">Close-up shadow diagnostic before the fix</h3>
+<p>Separate from the timed runs, hold both the Route camera and the white sphere at movement frames 75, 100, 115, 128 and 143. Allow 18 frames per position. With the 32 m near range, curved bands are particularly visible on the sphere at frame 115. They persist with probe sampling disabled. Disabling directional shadow cascades while keeping probes and the Mixed spotlight shadow active removes the bands. Reducing <strong>Lighting → Shadows → Near range (m)</strong> to 12, 8 or 6 makes the pattern finer but does not eliminate it. This isolates a directional shadow artifact. The test does not establish which depth comparison or bias calculation causes it.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    <script id="__config" type="application/json">{"base": "../../..", "features": ["content.code.copy", "content.code.annotate", "navigation.sections", "navigation.instant", "toc.integrate"], "search": "../../../assets/javascripts/workers/search.b8dbb3d2.min.js", "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}}</script>
+    
+    
+      <script src="../../../assets/javascripts/bundle.1e8ae164.min.js"></script>
+      
+        <script src="../../../javascripts/script.js"></script>
+      
+    
+  </body>
+</html>

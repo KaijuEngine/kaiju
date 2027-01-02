@@ -1,0 +1,2 @@
+Command jungleprofile runs or summarizes the Jungle Ruins GPU sweeps. Run from
+src. Launches require KAIJU_JUNGLE pointing to the extracted scene.

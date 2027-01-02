@@ -1,0 +1,59 @@
+package lighting // import "kaijuengine.com/engine/lighting"
+
+
+TYPES
+
+type LightCollection struct {
+
+	// Cache holds all registered lights, with directional lights first. The
+	// constructor's size is a minimum for callers using fixed cache indices.
+	Cache []rendering.Light
+
+	// Has unexported fields.
+}
+
+func (c *LightCollection) Add(transform *matrix.Transform, target rendering.Light) *LightEntry
+
+func (c *LightCollection) AddBaked(l rendering.Light) func()
+    AddBaked stores a fallback light for the duration of the Stage. Removing a
+    fixture only occurs on an authoring or Stage lifecycle event.
+
+func (c *LightCollection) Capture(dst []rendering.Light) rendering.LightsForRender
+    Capture writes an independent copy into the frame's reusable storage,
+    omitting padding. The caller owns dst separately from the public Cache.
+
+func (c *LightCollection) CaptureViews(prev rendering.LightsForRender, views []rendering.RenderViewFrame) rendering.LightsForRender
+    CaptureViews materializes the fallback list only when a participating view
+    actually needs it. No per-fixture work is done for baked-only views.
+
+func (c *LightCollection) Clear()
+
+func (c *LightCollection) ConsumeFrameDirty() bool
+
+func (c *LightCollection) HasChanges() bool
+
+func (c *LightCollection) HasFrameDirty() bool
+
+func (c *LightCollection) Remove(light *LightEntry)
+
+func (c *LightCollection) UpdateCache(_ matrix.Vec3) []rendering.Light
+    UpdateCache retains the position argument for source compatibility. Every
+    camera selects lights independently from the same scene snapshot.
+
+type LightEntry struct {
+	rendering.Light
+	Transform *matrix.Transform
+
+	// Has unexported fields.
+}
+
+type LightingInformation struct {
+	Lights LightCollection
+}
+
+func NewLightingInformation(lightCacheCapacity int) LightingInformation
+    NewLightingInformation reserves at least lightCacheCapacity public cache
+    slots. This is a sizing hint, not a limit on registered or rendered lights.
+
+func (l *LightingInformation) Update(point matrix.Vec3)
+

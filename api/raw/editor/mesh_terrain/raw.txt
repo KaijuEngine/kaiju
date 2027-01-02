@@ -1,0 +1,1220 @@
+package mesh_terrain // import "kaijuengine.com/editor/mesh_terrain"
+
+Package mesh_terrain edits indexed triangle meshes by replaying a stack of
+layers. Sources in operations are immutable snapshots.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+CONSTANTS
+
+const (
+	MaxVertices  = 4_000_000
+	MaxTriangles = 8_000_000
+)
+const MaxBakedChannels = 24
+const MaxHLODLevels = 4
+const MaxSections = 4096
+const MaxSourceBytes = 512 << 20
+    MaxSourceBytes bounds terrain documents and exported JSON snapshots.
+
+
+FUNCTIONS
+
+func ArchiveLegacy(root *os.Root, p, asset string) error
+    ArchiveLegacy retires a legacy source only after an identical Content copy
+    exists. An exclusive reservation prevents replacing an earlier backup.
+
+func BooleanBounds(source *Mesh, padding matrix.Vec3) matrix.Vec3MinMax
+    BooleanBounds computes the same terrain-space box for the operator and the
+    editor overlay. A zero padding vector keeps legacy vertical queries.
+
+func BrushTools() []string
+func CopySource(data []byte, name string) ([]byte, error)
+    CopySource creates independent Stage ownership for an imported copy.
+    Only the top-level metadata changes. Preserve shared mesh/raster references.
+
+func DefaultPath(name string) string
+func DrawPatternBounds(m *Mesh, op Operation, box func(matrix.Vec3, matrix.Vec3)) error
+    DrawPatternBounds visits the exact packed spacing envelopes used by the
+    layout, including each section and the combined padded source.
+
+func DrawnPath(m *Mesh, op Operation) ([]matrix.Vec3, bool, error)
+    DrawnPath produces a path without displacing any vertices. The stored
+    control points are independent of the sampled, optionally fitted path.
+
+func EncodeSource(w io.Writer, d *Document) error
+    EncodeSource is shared by disk persistence and the automation revision
+    calculation. Never materialize a full image per brush stamp.
+
+func FoliageModes() []string
+    FoliageModes lists the workspace tools in palette order. Selection modes
+    belong to the live inspector and do not mutate the saved document.
+
+func IsBrush(tool string) bool
+func IsHeightBrush(tool string) bool
+func IsPaintTool(id string) bool
+func IsSculptStamp(tool string) bool
+    IsSculptStamp reports which brushes support normalized viewport strokes.
+
+func IsSectionEdit(tool string) bool
+func IsSourcePath(p string) bool
+func LatticeResolution(op Operation) ([3]int, error)
+    LatticeResolution uses X-fastest offsets. A legacy 2x2x2 lattice keeps the
+    original eight corner indices.
+
+func LayerOrder(layers []Layer) iter.Seq[int]
+    LayerOrder yields source indices in the replay order of a sibling group.
+
+func LegacyPaths(root *os.Root) ([]string, error)
+    LegacyPaths excludes definitions, backups and partial files.
+
+func OperationOrder(ops []Operation) iter.Seq[int]
+    OperationOrder yields source indices in the replay order of one layer.
+
+func RasterExtensions() []string
+    RasterExtensions is shared by the file picker and project import scripts.
+
+func RectangleOutline(op Operation) [4]matrix.Vec3
+    RectangleOutline avoids generating all grid vertices while moving the
+    placement gizmo. An empty preview tool may have incomplete extents.
+
+func ResolvePath(root *os.Root, p string) (string, error)
+    ResolvePath preserves references in pre-migration scripts after folder
+    moves. A migrated source is matched by its document identity, never by
+    filename alone.
+
+func SimplifyPreviewSection(m *Mesh, edgeLength matrix.Float, minVertices int)
+    SimplifyPreviewSection operates on an isolated section from BuildSections.
+    Collapse only interior edges, leaving positions on section seams intact.
+
+func SnapTargetLines(m *Mesh, cornerAngle matrix.Float) ([][2]matrix.Vec3, error)
+    SnapTargetLines returns the endpoint pairs tested by rectangle snapping.
+    Rendering the endpoints rather than subdivided edges keeps straight borders
+    lightweight on dense terrain.
+
+func SourceID(root *os.Root, p string) (string, error)
+    SourceID reads the document identity used by published Stage entities. It
+    normally precedes the mesh payload. Do not replay geometry to follow a move.
+
+func SourceName(p string) string
+func SourcePath(dir, name string) string
+    SourcePath sanitizes the filename without resolving any directory traversal.
+    Open and Save validate the complete project-relative path.
+
+func SourcePaths(root *os.Root) ([]string, error)
+    SourcePaths lists candidates in deterministic path order, including files
+    with malformed contents so that project validation can report them.
+
+func SplinePoints(op Operation) (points []matrix.Vec3, closed bool, err error)
+    SplinePoints returns the read-only path used for projection and remeshing.
+    A closed path has an implicit edge from the last point back to the first.
+
+func ToolChoices(tool, id string) []string
+    ToolChoices lists options for a select control. First is the default.
+
+func ToolControlVisibility(op Operation, field string) (bool, string)
+    ToolControlVisibility evaluates a field from ToolControls and describes its
+    condition for terrain.tools. An empty description means always visible.
+
+func ToolControls(id string) []string
+    ToolControls lists the complete set of controls for a tool, including
+    controls that appear only for certain modes, assets or brush actions.
+
+func ToolInstruction(id string) string
+    ToolInstruction supplies guidance next to the selected workspace tool.
+
+func ValidateFoliage(species []Foliage) error
+func ValidateMesh(m *Mesh) error
+func ValidateSource(data []byte) error
+    ValidateSource checks the import envelope without decoding millions of
+    vertices. Opening or validating the project performs the full replay.
+
+func ValidateToolSettings(op Operation) error
+    ValidateToolSettings checks inputs before installing a tool in the
+    inspector. Its source or control points may still be incomplete.
+
+func VisibleToolControls(op Operation) []string
+    VisibleToolControls filters a new slice. Switching mode leaves the stored
+    settings intact so a later switch back can recover an artist's values.
+
+
+TYPES
+
+type BrushOptions struct {
+	// SculptStamp records the viewport's radius-relative sculpt behavior.
+	// Older documents and direct numeric instructions use terrain units.
+	SculptStamp      bool          `json:"sculptStamp,omitempty"`
+	Stroke           string        `json:"stroke,omitempty"`
+	Spacing          matrix.Float  `json:"spacing,omitempty"`
+	RayDensity       matrix.Float  `json:"rayDensity,omitempty"`
+	Flow             matrix.Float  `json:"flow,omitempty"`
+	Lazy             matrix.Float  `json:"lazy,omitempty"`
+	AdaptiveSize     matrix.Float  `json:"adaptiveSize,omitempty"`
+	HitBackfaces     bool          `json:"hitBackfaces,omitempty"`
+	StrengthPressure bool          `json:"strengthPressure,omitempty"`
+	SizePressure     bool          `json:"sizePressure,omitempty"`
+	StampOpacity     *matrix.Float `json:"stampOpacity,omitempty"`
+	Filter           string        `json:"filter,omitempty"`
+	LockBoundaries   bool          `json:"lockBoundaries,omitempty"`
+	AlphaAngle       matrix.Float  `json:"alphaAngle,omitempty"`
+	AlphaRandom      matrix.Float  `json:"alphaRandom,omitempty"`
+	ShiftIterations  int           `json:"shiftIterations,omitempty"`
+	ShiftStrength    matrix.Float  `json:"shiftStrength,omitempty"`
+	ShiftFalloff     matrix.Float  `json:"shiftFalloff,omitempty"`
+	ShiftUV          bool          `json:"shiftUV,omitempty"`
+	ShiftSections    bool          `json:"shiftSections,omitempty"`
+	MoveAxis         string        `json:"moveAxis,omitempty"`
+	Depth            matrix.Float  `json:"depth,omitempty"`
+	PerpDamping      bool          `json:"perpDamping,omitempty"`
+	PreserveUV       bool          `json:"preserveUV,omitempty"`
+	FavorSections    bool          `json:"favorSections,omitempty"`
+	FreezeTarget     bool          `json:"freezeTarget,omitempty"`
+	Column           bool          `json:"column,omitempty"`
+	StrokeStart      bool          `json:"strokeStart,omitempty"`
+	ShowReference    bool          `json:"showReference,omitempty"`
+	Connected        bool          `json:"connected,omitempty"` // limit to the island at the hit
+	HitFace          int           `json:"hitFace,omitempty"`   // one-based picked face, 0 to use nearest vertex
+	Profile          string        `json:"profile,omitempty"`   // smooth, linear, sphere or tip
+	InvertMask       bool          `json:"invertMask,omitempty"`
+	PlaneOrigin      *matrix.Vec3  `json:"planeOrigin,omitempty"`  // lock across a stroke
+	SphereCenter     *matrix.Vec3  `json:"sphereCenter,omitempty"` // radial height
+	Snap             matrix.Float  `json:"snap,omitempty"`         // quantize the height target
+	Side             string        `json:"side,omitempty"`         // both, raise or lower
+	Slope            *matrix.Float `json:"slope,omitempty"`        // degrees, defaults to 30
+	ErosionBias      matrix.Float  `json:"erosionBias,omitempty"`  // -1 deposits, +1 removes
+	SmoothingBlend   matrix.Float  `json:"smoothingBlend,omitempty"`
+	Channels         string        `json:"channels,omitempty"` // vertex color components (rgba)
+	Action           string        `json:"action,omitempty"`   // attribute editor command
+	Name             string        `json:"name,omitempty"`     // destination of copy or rename
+	ColorBlend       string        `json:"colorBlend,omitempty"`
+	Secondary        string        `json:"secondary,omitempty"`
+	Symmetry         string        `json:"symmetry,omitempty"`
+	GroupLayer       string        `json:"groupLayer,omitempty"`
+	EraseColor       matrix.Color  `json:"eraseColor,omitzero"`
+	ErasePressure    bool          `json:"erasePressure,omitempty"`
+	SourceComponent  string        `json:"sourceComponent,omitempty"`
+	TargetComponent  string        `json:"targetComponent,omitempty"`
+	HardEdges        bool          `json:"hardEdges,omitempty"`
+	FaceAngle        matrix.Float  `json:"faceAngle,omitempty"`
+	StopUV           bool          `json:"stopUV,omitempty"`
+	StopNormals      bool          `json:"stopNormals,omitempty"`
+	Visibility       string        `json:"visibility,omitempty"`
+	Eye              matrix.Vec3   `json:"eye,omitzero"`
+	PaintView        string        `json:"paintView,omitempty"`
+	FlatShading      bool          `json:"flatShading,omitempty"`
+	ShowHitColor     bool          `json:"showHitColor,omitempty"`
+	Isolate          bool          `json:"isolate,omitempty"`
+}
+    BrushOptions extends the common operation controls. Omitted options select a
+    spherical footprint, smooth falloff, and a horizontal height reference.
+
+type BuildMeasure struct {
+	Layer          int         `json:"layer"`
+	Operation      int         `json:"operation"`
+	Muted          bool        `json:"muted"`
+	Milliseconds   float64     `json:"milliseconds"`
+	ChangedFaces   int         `json:"changedFaces"`
+	Sections       []int       `json:"sections"`
+	Min            matrix.Vec3 `json:"min"`
+	Max            matrix.Vec3 `json:"max"`
+	ScatterWarning string      `json:"scatterWarning,omitempty"`
+}
+    BuildMeasure describes one row, excluding replay of its prerequisites.
+    Indices are one-based for the inspector. Operation zero means a whole layer
+    including its children. Timing excludes bounds analysis and scatter.
+
+type BuildProfile struct {
+	RuntimeVirtualTexture     string       `json:"runtimeVirtualTexture,omitempty"`
+	AdditionalVirtualTextures [3]string    `json:"additionalVirtualTextures,omitzero"`
+	CollisionSurfaces         string       `json:"collisionSurfaces,omitempty"`
+	StreamDistance            matrix.Float `json:"streamDistance,omitempty"`
+	HLODDistance              matrix.Float `json:"hlodDistance,omitempty"`
+	HLODCellSize              matrix.Float `json:"hlodCellSize,omitempty"`
+	HLODEdgeLength            matrix.Float `json:"hlodEdgeLength,omitempty"`
+	HLODLevels                []HLODLevel  `json:"hlodLevels,omitempty"`
+	Name                      string       `json:"name"`
+	Material                  string       `json:"material,omitempty"`
+	Collision                 bool         `json:"collision,omitempty"`
+	SectionTriangleLimit      int          `json:"sectionTriangleLimit,omitempty"`
+	GridSize                  matrix.Float `json:"gridSize,omitempty"`
+	OutputChannels            string       `json:"outputChannels,omitempty"`
+	TextureChannels           string       `json:"textureChannels,omitempty"`
+	ChannelTexelWidth         matrix.Float `json:"channelTexelWidth,omitempty"`
+}
+    BuildProfile captures output choices separately from the authored mesh.
+    Loading copies the settings. Changing the active build never changes a saved
+    profile.
+
+func (p BuildProfile) AllHLODLevels() []HLODLevel
+    AllHLODLevels includes the original level-one fields and resolves the
+    automatic first cell size. Without a grid, zero groups by section.
+
+func (p BuildProfile) Apply(d *Document)
+    Apply loads output options without changing the source or saved profiles.
+
+func (p BuildProfile) BuildHLOD(parts []Mesh) ([]HLODRegion, error)
+    BuildHLOD bins entire child regions on each coarser XZ grid. A child that
+    straddles a new cell boundary always moves as a unit, even when successive
+    cell sizes are not exact multiples. Members always name original sections.
+
+func (p BuildProfile) ChannelNames() []string
+    ChannelNames is the material slot order. Do not sort by the channels that
+    happen to be present on a section. Absent channels must read as zero.
+
+func (p BuildProfile) CollisionLayout() (string, []string, error)
+    CollisionLayout returns Box3D rules and, only when the visible vertex colors
+    cannot supply all rules, the names to pack on a collision mesh.
+
+func (p BuildProfile) CollisionSurface(m *Mesh, face int) (uint64, error)
+    CollisionSurface returns the same material ID as a Box3D ray against the
+    published face. Sample the evaluated mesh, before output channel packing.
+
+func (p BuildProfile) MeshSurfaces() (string, error)
+    MeshSurfaces resolves authored channel names to packed vertex colors.
+    The rigidbody can then recover triangle materials after mesh reindexing.
+
+func (p BuildProfile) Prepare(m Mesh) (Mesh, error)
+    Prepare applies output-only changes on a copy before cooking virtual
+    geometry. Faces are assigned to cells by centroid so edges stay exactly
+    coincident, with authored section IDs preserved on each first cell.
+
+func (p BuildProfile) PrepareColors(m Mesh) (Mesh, error)
+    PrepareColors shares compiled vertex colors with the shaded preview.
+    Diagnostic views and the editable source retain their original colors.
+
+func (p BuildProfile) RVTTargets() [4]string
+
+type BuildVariant struct {
+	Target  string `json:"target"`
+	Profile string `json:"profile"`
+}
+
+type ChannelAtlas struct {
+	Mesh         Mesh
+	Names        []string
+	Pages        [][]*image.NRGBA
+	PreservedUVs bool
+}
+    ChannelAtlas holds one section's render mesh and linear, straight RGBA8
+    weight textures. Slot i is component i%4 of Pages[i/4]. Each page starts
+    with the full resolution image, followed by progressively smaller mips.
+    Clamp the sampler to the edge and to the last supplied mip. A chart must
+    never share its filter footprint with a different floor of the terrain.
+
+func BakeChannels(m *Mesh, names []string, texelWidth matrix.Float) (ChannelAtlas, error)
+    BakeChannels uses the same slot order on every section. Missing channels and
+    unused components are zero. Passing nil selects all weights sorted by name.
+    A zero texel width defaults to one terrain unit. No source attributes are
+    modified. The output uses UV0 and retains the original vertex tint.
+
+type Definition struct {
+	Version  int             `json:"version"`
+	Default  BuildProfile    `json:"default"`
+	Profiles []BuildProfile  `json:"profiles,omitempty"`
+	Variants []BuildVariant  `json:"variants,omitempty"`
+	Layers   []PriorityLayer `json:"layers,omitempty"`
+}
+    A definition is shared configuration. A terrain stores a snapshot so an
+    external change never alters a saved scene or the result of undo.
+
+type Document struct {
+	CollisionSurfaces         string         `json:"collisionSurfaces,omitempty"`
+	StreamDistance            matrix.Float   `json:"streamDistance,omitempty"`
+	HLODDistance              matrix.Float   `json:"hlodDistance,omitempty"`
+	HLODCellSize              matrix.Float   `json:"hlodCellSize,omitempty"`
+	HLODEdgeLength            matrix.Float   `json:"hlodEdgeLength,omitempty"`
+	HLODLevels                []HLODLevel    `json:"hlodLevels,omitempty"`
+	Definition                string         `json:"definition,omitempty"`
+	DefinitionHash            string         `json:"definitionHash,omitempty"`
+	Variants                  []BuildVariant `json:"variants,omitempty"`
+	Profiles                  []BuildProfile `json:"profiles,omitempty"`
+	GridSize                  matrix.Float   `json:"gridSize,omitempty"`
+	OutputChannels            string         `json:"outputChannels,omitempty"`
+	TextureChannels           string         `json:"textureChannels,omitempty"`
+	RuntimeVirtualTexture     string         `json:"runtimeVirtualTexture,omitempty"`
+	AdditionalVirtualTextures [3]string      `json:"additionalVirtualTextures,omitzero"`
+	ChannelTexelWidth         matrix.Float   `json:"channelTexelWidth,omitempty"`
+	Presets                   []ToolPreset   `json:"presets,omitempty"`
+	ID                        string         `json:"id"`
+	Version                   int            `json:"version"`
+	Name                      string         `json:"name"`
+	Material                  string         `json:"material,omitempty"`
+	Collision                 bool           `json:"collision,omitempty"`
+	SectionTriangleLimit      int            `json:"sectionTriangleLimit,omitempty"`
+	Base                      Mesh           `json:"base"`
+	Layers                    []Layer        `json:"layers"`
+	Foliage                   []Foliage      `json:"foliage,omitempty"`
+}
+
+func ReadDocument(root *os.Root, p string) (*Document, error)
+    ReadDocument decodes the source without rebuilding geometry or scattering
+    foliage. Thumbnail builders can evaluate only the surface they display.
+
+func (d *Document) BuildProfile() BuildProfile
+
+func (d *Document) Preset(name string) (ToolPreset, bool)
+
+func (d *Document) PresetInput(name string, op Operation) (Operation, error)
+    PresetInput borrows only the immutable brush alpha, image or mesh. The
+    receiving tool keeps its own settings, including transforms.
+
+func (d *Document) ResolveVariant(target string) BuildProfile
+    ResolveVariant uses the first declared profile for an unmapped platform.
+    A terrain without any saved profiles uses its active settings.
+
+type ElementEdit struct {
+	Vertices []int        `json:"vertices,omitempty"`
+	Faces    []int        `json:"faces,omitempty"`
+	Groups   []int        `json:"groups,omitempty"` // one-based section IDs from Mesh Inspector
+	Action   string       `json:"action,omitempty"`
+	Geometry bool         `json:"geometry,omitempty"`
+	Pivot    *matrix.Vec3 `json:"pivot,omitempty"`
+	Amount   matrix.Float `json:"amount,omitempty"`
+}
+    ElementEdit snapshots one-based input IDs. Selection gestures, including
+    walks along edges and section boundaries, resolve to these IDs at authoring
+    time. Replay never depends on a camera, BVH, pointer, or current selection.
+
+func (e ElementEdit) ElementFrame(m *Mesh) (vertices []int, pivot matrix.Vec3, axes [3]matrix.Vec3, err error)
+    ElementFrame uses the selected vertices' mean normal for local up and
+    projects the most stable horizontal axis onto the tangent plane.
+
+type FaceInspection struct {
+	Corners [3]uint32
+	Section int
+}
+
+type Foliage struct {
+	EraseDensity              matrix.Float       `json:"eraseDensity,omitempty"`
+	ReapplyDensity            bool               `json:"reapplyDensity,omitempty"`
+	DensityAdjustmentFactor   matrix.Float       `json:"densityAdjustmentFactor,omitempty"`
+	Overrides                 []FoliageTransform `json:"overrides,omitempty"`
+	ReapplyRotation           bool               `json:"reapplyRotation,omitempty"`
+	ReapplyScale              bool               `json:"reapplyScale,omitempty"`
+	ReapplyOffset             bool               `json:"reapplyOffset,omitempty"`
+	BrushGroup                string             `json:"brushGroup,omitempty"`
+	SingleMode                string             `json:"singleMode,omitempty"`
+	ReapplyMoves              bool               `json:"reapplyMoves,omitempty"`
+	ReapplyExclusions         bool               `json:"reapplyExclusions,omitempty"`
+	ReapplySlope              bool               `json:"reapplySlope,omitempty"`
+	ReapplyHeight             bool               `json:"reapplyHeight,omitempty"`
+	ReapplyMask               bool               `json:"reapplyMask,omitempty"`
+	ReapplyColor              bool               `json:"reapplyColor,omitempty"`
+	ReapplySpacing            bool               `json:"reapplySpacing,omitempty"`
+	Name                      string             `json:"name"`
+	Mesh                      string             `json:"mesh"`
+	Material                  string             `json:"material,omitempty"`
+	RuntimeVirtualTexture     string             `json:"runtimeVirtualTexture,omitempty"`
+	AdditionalVirtualTextures [3]string          `json:"additionalVirtualTextures,omitzero"`
+	MainPass                  string             `json:"mainPass,omitempty"`
+	SortPriority              int                `json:"sortPriority,omitempty"`
+	SkipMips                  int                `json:"skipMips,omitempty"`
+	MinCoverage               int                `json:"minCoverage,omitempty"`
+	Mask                      string             `json:"mask,omitempty"`
+	MinWeight                 matrix.Float       `json:"minWeight,omitempty"`
+	ExcludeMask               string             `json:"excludeMask,omitempty"`
+	ExcludeWeight             matrix.Float       `json:"excludeWeight,omitempty"`
+	SingleRadius              matrix.Float       `json:"singleRadius,omitempty"`
+	RedMask                   string             `json:"redMask,omitempty"`
+	RedThreshold              matrix.Float       `json:"redThreshold,omitempty"`
+	GreenMask                 string             `json:"greenMask,omitempty"`
+	GreenThreshold            matrix.Float       `json:"greenThreshold,omitempty"`
+	BlueMask                  string             `json:"blueMask,omitempty"`
+	BlueThreshold             matrix.Float       `json:"blueThreshold,omitempty"`
+	AlphaMask                 string             `json:"alphaMask,omitempty"`
+	AlphaThreshold            matrix.Float       `json:"alphaThreshold,omitempty"`
+	Scaling                   string             `json:"scaling,omitempty"`
+	MinScaleY                 matrix.Float       `json:"minScaleY,omitempty"`
+	MaxScaleY                 matrix.Float       `json:"maxScaleY,omitempty"`
+	MinScaleZ                 matrix.Float       `json:"minScaleZ,omitempty"`
+	MaxScaleZ                 matrix.Float       `json:"maxScaleZ,omitempty"`
+	OffsetRange               matrix.Float       `json:"offsetRange,omitempty"`
+	RandomPitch               matrix.Float       `json:"randomPitch,omitempty"`
+	AlignMaxAngle             matrix.Float       `json:"alignMaxAngle,omitempty"`
+	AverageNormal             bool               `json:"averageNormal,omitempty"`
+	Density                   matrix.Float       `json:"density"`
+	Spacing                   matrix.Float       `json:"spacing,omitempty"`
+	MinSlope                  matrix.Float       `json:"minSlope,omitempty"`
+	MaxSlope                  matrix.Float       `json:"maxSlope,omitempty"`
+	MinHeight                 matrix.Float       `json:"minHeight,omitempty"`
+	MaxHeight                 matrix.Float       `json:"maxHeight,omitempty"`
+	MinScale                  matrix.Float       `json:"minScale,omitempty"`
+	MaxScale                  matrix.Float       `json:"maxScale,omitempty"`
+	Offset                    matrix.Float       `json:"offset,omitempty"`
+	Seed                      int                `json:"seed,omitempty"`
+	AlignNormal               bool               `json:"alignNormal,omitempty"`
+	RandomYaw                 bool               `json:"randomYaw,omitempty"`
+	Hidden                    bool               `json:"hidden,omitempty"`
+	Pins                      []FoliagePin       `json:"pins,omitempty"`
+	NextPin                   uint64             `json:"nextPin,omitempty"`
+}
+    Foliage describes a species scattered on the evaluated mesh. Density is
+    candidates per square unit of surface, before the mask and spacing tests.
+
+func (f *Foliage) RVTTargets() [4]string
+
+func (f *Foliage) Transform(id uint64) (FoliageTransform, bool)
+    Transform looks up the stored override for an instance, if any.
+
+type FoliageEdit struct {
+	Rotation   *matrix.Vec3 `json:"rotation,omitempty"`
+	Scale      *matrix.Vec3 `json:"scale,omitempty"`
+	Offset     *matrix.Vec3 `json:"offset,omitempty"`
+	Reset      []string     `json:"reset,omitempty"`
+	Action     string       `json:"action"`
+	Center     matrix.Vec3  `json:"center"`
+	Radius     matrix.Float `json:"radius,omitempty"`
+	Strength   matrix.Float `json:"strength,omitempty"`
+	Candidates []uint64     `json:"candidates,omitempty"`
+}
+
+type FoliagePin struct {
+	LastAnchor matrix.Vec3 `json:"lastAnchor,omitzero"`
+	HasAnchor  bool        `json:"hasAnchor,omitempty"`
+	Suppressed bool        `json:"suppressed,omitempty"` // Last selective reapply failed one or more filter checks.
+	Candidate  uint64      `json:"candidate"`
+	Hidden     bool        `json:"hidden,omitempty"`
+	Face       int         `json:"face"`
+	Corners    [3]uint32   `json:"corners"`
+	Weights    matrix.Vec3 `json:"weights"`
+}
+    FoliagePin fixes a placement to a triangle or suppresses a generated
+    candidate. Corner IDs let it follow sculpting while the topology is stable.
+
+func (pin FoliagePin) Anchor(m *Mesh) (matrix.Vec3, bool)
+    Anchor reports the surface point before species offset, even for hidden
+    plants. Topology edits can detach a pin without deleting its saved anchor.
+
+func (pin FoliagePin) Manual() bool
+    Manual distinguishes a planted instance from a procedural override.
+
+type FoliageTransform struct {
+	Candidate uint64       `json:"candidate"`
+	Rotation  *matrix.Vec3 `json:"rotation,omitempty"`
+	Scale     *matrix.Vec3 `json:"scale,omitempty"`
+	Offset    *matrix.Vec3 `json:"offset,omitempty"`
+}
+    FoliageTransform stores only explicitly edited fields. A procedural
+    candidate keeps following its distribution and a pin keeps its anchor.
+
+type HLODLevel struct {
+	CellSize   matrix.Float `json:"cellSize"`
+	Distance   matrix.Float `json:"distance"`
+	EdgeLength matrix.Float `json:"edgeLength"`
+}
+    HLODLevel groups the previous level's meshes and reduces their detail.
+
+type HLODRegion struct {
+	Level    int // One-based distance tier, independent of omitted singleton cuts.
+	Distance matrix.Float
+	Members  []int
+	Mesh     Mesh
+}
+    HLODRegion is a single far drawing for a set of full-resolution sections.
+    Members index the BuildSections result. Their original meshes and weights
+    remain available for collision, RVT writers and near-field rendering.
+
+type InputEdit struct {
+	Kind        string        `json:"kind"`
+	Index       int           `json:"index,omitempty"`
+	Position    *matrix.Vec3  `json:"position,omitempty"`
+	Normal      *matrix.Vec3  `json:"normal,omitempty"`
+	NormalGroup *uint32       `json:"normalGroup,omitempty"`
+	UV          *matrix.Vec2  `json:"uv,omitempty"`
+	Color       *matrix.Color `json:"color,omitempty"`
+	Channel     string        `json:"channel,omitempty"`
+	Value       *matrix.Float `json:"value,omitempty"`
+	Pivot       *matrix.Vec3  `json:"pivot,omitempty"`
+	Corners     *[3]int       `json:"corners,omitempty"`
+	Section     *int          `json:"section,omitempty"`
+}
+    InputEdit uses the one-based vertex, face and row-major sample numbers shown
+    by the inspector. Section and normal group IDs retain their values.
+
+type Layer struct {
+	Priority   int          `json:"priority,omitempty"`
+	Blend      string       `json:"blend,omitempty"`
+	InvertMask bool         `json:"invertMask,omitempty"`
+	Name       string       `json:"name"`
+	Hidden     bool         `json:"hidden,omitempty"`
+	Locked     bool         `json:"locked,omitempty"`
+	Opacity    matrix.Float `json:"opacity"`
+	Mask       string       `json:"mask,omitempty"`
+	Operations []Operation  `json:"operations,omitempty"`
+	Children   []Layer      `json:"children,omitempty"`
+}
+
+type LayerState struct {
+	Layer          *Layer
+	Parent, Depth  int
+	Hidden, Locked bool
+}
+    LayerState describes a row in the depth-first stack. Parent is a zero-based
+    row index, or -1 for a top-level layer. Hidden and Locked include ancestors.
+
+type Mesh struct {
+	Water        []WaterSurface            `json:"-"` // evaluated separately from solid geometry
+	Positions    []matrix.Vec3             `json:"positions"`
+	Indices      []uint32                  `json:"indices"`
+	Normals      []matrix.Vec3             `json:"normals,omitempty"`
+	NormalGroups []uint32                  `json:"normalGroups,omitempty"` // matching nonzero groups share normals at coincident positions
+	UVs          []matrix.Vec2             `json:"uvs,omitempty"`
+	Colors       []matrix.Color            `json:"colors,omitempty"`
+	Weights      map[string][]matrix.Float `json:"weights,omitempty"`
+	Sections     []int                     `json:"sections,omitempty"` // one per face, nil for a single section
+	Pivot        matrix.Vec3               `json:"pivot,omitzero"`
+}
+
+func BooleanCutter(op Operation) (*Mesh, error)
+    BooleanCutter returns the read-only, transformed tool surface used by the
+    viewport and the modifier. An imported source overrides the primitive.
+
+func BuildSections(m *Mesh, limit int) ([]Mesh, error)
+    BuildSections applies the output triangle budget after the entire modifier
+    stack. It keeps authored IDs, including sparse IDs, on the first part of
+    each section. Additional IDs never collide with an authored ID. The input
+    mesh, its triangle order, normals and attached foliage remain unchanged.
+
+func Evaluate(doc *Document) (Mesh, error)
+    Evaluate regenerates the entire surface from immutable source data. Bound
+    layer depth even for hidden branches before recursing through the tree.
+
+func Grid(width, depth matrix.Float, nx, nz int) (Mesh, error)
+    Grid constructs an indexed XZ rectangle with nx by nz cells. Alternating
+    diagonals avoid biasing sculpt and erosion stencils along a single diagonal.
+
+func RegionPreview(m *Mesh, bounds *matrix.Vec3MinMax, section *int) (Mesh, []int)
+    RegionPreview compacts the triangles of an evaluated mesh that overlap an
+    optional terrain-local box and belong to an optional authored section.
+    The second result maps compact face IDs back to the full source. Bounds
+    are conservative so crossing faces survive even if no vertex is inside.
+    The result is for picking and drawing only. Operations and compilation use
+    the complete mesh, including all neighbors of the visible triangles.
+
+func Sections(m *Mesh) []Mesh
+    Sections returns standalone publishable meshes in ascending section order.
+    The editable document keeps shared vertices. Duplicate border vertices only
+    here, copying normals from the complete evaluated surface.
+
+func (m Mesh) Clone() Mesh
+
+func (m *Mesh) InspectFace(id int) (FaceInspection, bool)
+    InspectFace returns one-based vertex IDs in winding order. Sections keep
+    their authored IDs, including zero on an unpartitioned mesh.
+
+func (m *Mesh) InspectVertex(id int) (VertexInspection, bool)
+    InspectVertex uses the one-based IDs shown in the inspector and Lua.
+
+func (m *Mesh) Project(origins []matrix.Vec3, direction matrix.Vec3, limit matrix.Float, channels []string, frontOnly bool) ([]SurfaceProjection, error)
+    Project builds one hierarchy for the entire batch. A miss leaves an empty
+    entry at the original point index, so callers can retain point identity.
+
+func (m *Mesh) QueryPoints(lo, hi matrix.Vec3, channels []string) ([]TerrainPoint, error)
+    QueryPoints returns the complete inclusive 3D box, never a truncated prefix.
+
+func (m *Mesh) RecalculateNormals()
+    RecalculateNormals accumulates area-weighted face normals on the unsplit
+    surface. Section boundaries must inherit these normals when cooking.
+
+type MeshInspection struct {
+	Sections         int         `json:"sections"`
+	Edges            int         `json:"edges"`
+	BoundaryEdges    int         `json:"boundaryEdges"`
+	NonManifoldEdges int         `json:"nonManifoldEdges"`
+	Min              matrix.Vec3 `json:"min"`
+	Max              matrix.Vec3 `json:"max"`
+	Size             matrix.Vec3 `json:"size"`
+	Pivot            matrix.Vec3 `json:"pivot"`
+}
+    MeshInspection describes the evaluated, indexed surface in terrain space.
+    Coincident vertices on separate UV islands remain separate here.
+
+func InspectMesh(m *Mesh) MeshInspection
+    InspectMesh builds edge incidence counts on demand. A shared edge between
+    two different sections remains internal, even at a material boundary.
+
+type ModifierOutput struct {
+	WaterBank matrix.Float  `json:"waterBank,omitempty"`
+	WaterEdge matrix.Float  `json:"waterEdge,omitempty"`
+	Channel   string        `json:"channel"`
+	Source    string        `json:"source,omitempty"`
+	Value     matrix.Float  `json:"value,omitempty"`
+	Scale     matrix.Float  `json:"scale,omitempty"`
+	Bias      matrix.Float  `json:"bias,omitempty"`
+	Blend     string        `json:"blend,omitempty"`
+	Opacity   *matrix.Float `json:"opacity,omitempty"`
+	Invert    bool          `json:"invert,omitempty"`
+}
+    ModifierOutput writes one scalar channel from the same projection or texture
+    sample as the surface displacement. Zero scale means identity. Optional
+    opacity distinguishes a muted channel from the default full mix.
+
+type Operation struct {
+	PCGGroup               string           `json:"pcgGroup,omitempty"`
+	PointWrites            []TerrainPoint   `json:"pointWrites,omitempty"`
+	PointBounds            *PointBounds     `json:"pointBounds,omitempty"`
+	Subpriority            int              `json:"subpriority,omitempty"`
+	Selection              *ElementEdit     `json:"selection,omitempty"`
+	Tool                   string           `json:"tool"`
+	SegmentsY              int              `json:"segmentsY,omitempty"`
+	ShapeVersion           uint8            `json:"shapeVersion,omitempty"` // Preserve topology and vertex order of existing shape operations.
+	ShapePivot             string           `json:"shapePivot,omitempty"`
+	ShapeGroups            string           `json:"shapeGroups,omitempty"`
+	ShapeUVScale           matrix.Float     `json:"shapeUVScale,omitempty"`
+	ShapeWorldUV           bool             `json:"shapeWorldUV,omitempty"`
+	ShapeRadius            matrix.Float     `json:"shapeRadius,omitempty"`
+	ShapeMinorRadius       matrix.Float     `json:"shapeMinorRadius,omitempty"`
+	ShapeLength            matrix.Float     `json:"shapeLength,omitempty"`
+	ShapeHeadLength        matrix.Float     `json:"shapeHeadLength,omitempty"`
+	ShapeSlices            int              `json:"shapeSlices,omitempty"`
+	ShapeExpand            bool             `json:"shapeExpand,omitempty"`
+	ShapeStep              matrix.Vec3      `json:"shapeStep,omitzero"`
+	ShapeAngle             matrix.Float     `json:"shapeAngle,omitempty"`
+	PatternSpacing         string           `json:"patternSpacing,omitempty"`
+	PatternAxis            string           `json:"patternAxis,omitempty"`
+	PatternPlane           string           `json:"patternPlane,omitempty"`
+	PatternRows            int              `json:"patternRows,omitempty"`
+	PatternRowSpacing      string           `json:"patternRowSpacing,omitempty"`
+	PatternExtent          matrix.Float     `json:"patternExtent,omitempty"`
+	PatternStep            matrix.Float     `json:"patternStep,omitempty"`
+	PatternCentered        bool             `json:"patternCentered,omitempty"`
+	PatternRowExtent       matrix.Float     `json:"patternRowExtent,omitempty"`
+	PatternRowStep         matrix.Float     `json:"patternRowStep,omitempty"`
+	PatternRowsCentered    bool             `json:"patternRowsCentered,omitempty"`
+	PatternRadius          matrix.Float     `json:"patternRadius,omitempty"`
+	PatternStart           matrix.Float     `json:"patternStart,omitempty"`
+	PatternEnd             matrix.Float     `json:"patternEnd,omitempty"`
+	PatternShift           matrix.Float     `json:"patternShift,omitempty"`
+	PatternOriented        bool             `json:"patternOriented,omitempty"`
+	PatternPadding         matrix.Vec3      `json:"patternPadding,omitzero"`
+	PatternIgnoreTransform bool             `json:"patternIgnoreTransform,omitempty"`
+	PatternShowBounds      bool             `json:"patternShowBounds,omitempty"`
+	PatternProject         bool             `json:"patternProject,omitempty"`
+	PatternOffset          matrix.Float     `json:"patternOffset,omitempty"`
+	PatternHide            bool             `json:"patternHide,omitempty"`
+	PatternElements        string           `json:"patternElements,omitempty"`
+	PatternRelative        bool             `json:"patternRelative,omitempty"`
+	PatternOutput          string           `json:"patternOutput,omitempty"`
+	PatternRotate          bool             `json:"patternRotate,omitempty"`
+	PatternEndRotation     matrix.Vec3      `json:"patternEndRotation,omitzero"`
+	PatternMove            bool             `json:"patternMove,omitempty"`
+	PatternEndDelta        matrix.Vec3      `json:"patternEndDelta,omitzero"`
+	PatternResize          bool             `json:"patternResize,omitempty"`
+	PatternEndScale        matrix.Vec3      `json:"patternEndScale,omitzero"`
+	PatternUniform         bool             `json:"patternUniform,omitempty"`
+	PatternJitterRotation  matrix.Vec3      `json:"patternJitterRotation,omitzero"`
+	PatternJitterDelta     matrix.Vec3      `json:"patternJitterDelta,omitzero"`
+	PatternJitterScale     matrix.Vec3      `json:"patternJitterScale,omitzero"`
+	Label                  string           `json:"label,omitempty"`
+	Hidden                 bool             `json:"hidden,omitempty"`
+	Center                 matrix.Vec3      `json:"center,omitzero"`
+	Normal                 matrix.Vec3      `json:"normal,omitzero"`
+	Delta                  matrix.Vec3      `json:"delta,omitzero"`
+	Size                   matrix.Vec3      `json:"size,omitzero"`
+	Rotation               matrix.Vec3      `json:"rotation,omitzero"`
+	Scale                  matrix.Vec3      `json:"scale,omitzero"`
+	Radius                 matrix.Float     `json:"radius,omitempty"`
+	Strength               matrix.Float     `json:"strength,omitempty"`
+	Falloff                matrix.Float     `json:"falloff,omitempty"`
+	Value                  matrix.Float     `json:"value,omitempty"`
+	Frequency              matrix.Float     `json:"frequency,omitempty"`
+	Seed                   int              `json:"seed,omitempty"`
+	Iterations             int              `json:"iterations,omitempty"`
+	Segments               int              `json:"segments,omitempty"`
+	SegmentsX              int              `json:"segmentsX,omitempty"`
+	SegmentsZ              int              `json:"segmentsZ,omitempty"`
+	Section                int              `json:"section,omitempty"`
+	OtherSection           int              `json:"otherSection,omitempty"`
+	CutGrid                bool             `json:"cutGrid,omitempty"`
+	SectionsX              int              `json:"sectionsX,omitempty"`
+	SectionsY              int              `json:"sectionsY,omitempty"`
+	SectionsZ              int              `json:"sectionsZ,omitempty"`
+	MaxTriangles           int              `json:"maxTriangles,omitempty"`
+	Placement              string           `json:"placement,omitempty"`
+	AlignNormal            bool             `json:"alignNormal,omitempty"`
+	SnapBoundary           bool             `json:"snapBoundary,omitempty"`
+	ShowSnapTargets        bool             `json:"showSnapTargets,omitempty"`
+	SnapDistance           matrix.Float     `json:"snapDistance,omitempty"`
+	SnapAngle              matrix.Float     `json:"snapAngle,omitempty"`
+	SectionQuads           bool             `json:"sectionQuads,omitempty"`
+	CornerAngle            matrix.Float     `json:"cornerAngle,omitempty"`
+	MinSpan                int              `json:"minSpan,omitempty"`
+	StepSize               matrix.Float     `json:"stepSize,omitempty"`
+	EvenSteps              bool             `json:"evenSteps,omitempty"`
+	NeighborFrames         bool             `json:"neighborFrames,omitempty"`
+	MirrorCorners          bool             `json:"mirrorCorners,omitempty"`
+	WeldEdges              bool             `json:"weldEdges,omitempty"`
+	SkipRotation           bool             `json:"skipRotation,omitempty"`
+	RecenterPivot          bool             `json:"recenterPivot,omitempty"`
+	PathLabel              string           `json:"pathLabel,omitempty"`
+	WaterID                string           `json:"waterID,omitempty"`
+	WaterMaterial          string           `json:"waterMaterial,omitempty"`
+	WaterWidth             matrix.Float     `json:"waterWidth,omitempty"`
+	WaterDepth             matrix.Float     `json:"waterDepth,omitempty"`
+	WaterSpeed             matrix.Float     `json:"waterSpeed,omitempty"`
+	WaterBank              matrix.Float     `json:"waterBank,omitempty"`
+	WaterAngle             matrix.Float     `json:"waterAngle,omitempty"`
+	WaterEdge              matrix.Float     `json:"waterEdge,omitempty"`
+	WaterRamp              matrix.Float     `json:"waterRamp,omitempty"`
+	WaterShelf             matrix.Float     `json:"waterShelf,omitempty"`
+	WaterKnots             []matrix.Vec3    `json:"waterKnots,omitempty"`
+	DrawMode               string           `json:"drawMode,omitempty"`
+	PathSpacing            matrix.Float     `json:"pathSpacing,omitempty"`
+	PathTarget             string           `json:"pathTarget,omitempty"`
+	FitSurface             bool             `json:"fitSurface,omitempty"`
+	MaxFitPoints           int              `json:"maxFitPoints,omitempty"`
+	FitTolerance           matrix.Float     `json:"fitTolerance,omitempty"`
+	OffsetAlong            string           `json:"offsetAlong,omitempty"`
+	FrameWidth             matrix.Float     `json:"frameWidth,omitempty"`
+	FrameUp                string           `json:"frameUp,omitempty"`
+	Mode                   string           `json:"mode,omitempty"`
+	InstanceMode           string           `json:"instanceMode,omitempty"`
+	DrawAffectedBox        bool             `json:"drawAffectedBox,omitempty"`
+	DrawGlobalBounds       bool             `json:"drawGlobalBounds,omitempty"`
+	Cutter                 string           `json:"cutter,omitempty"` // built-in Boolean shape when Source is nil
+	HeightBlend            string           `json:"heightBlend,omitempty"`
+	BlendSoftness          matrix.Float     `json:"blendSoftness,omitempty"`
+	ReachUp                matrix.Float     `json:"reachUp,omitempty"`
+	ReachDown              matrix.Float     `json:"reachDown,omitempty"`
+	WriteSurface           bool             `json:"writeSurface,omitempty"`
+	WeightBlend            string           `json:"weightBlend,omitempty"`
+	WeightSource           string           `json:"weightSource,omitempty"`
+	Outputs                []ModifierOutput `json:"outputs,omitempty"`
+	RelativeAxis           bool             `json:"relativeAxis,omitempty"`
+	ClosestLimit           matrix.Float     `json:"closestLimit,omitempty"`
+	CornerRadius           matrix.Float     `json:"cornerRadius,omitempty"`
+	SelfMask               matrix.Float     `json:"selfMask,omitempty"`
+	TextureComponent       string           `json:"textureComponent,omitempty"`
+	AlphaCoverage          bool             `json:"alphaCoverage,omitempty"`
+	AlphaLabel             string           `json:"alphaLabel,omitempty"`
+	AlphaComponent         string           `json:"alphaComponent,omitempty"`
+
+	DetailError       matrix.Float  `json:"detailError,omitempty"`
+	MaxEdge           matrix.Float  `json:"maxEdge,omitempty"`
+	FrequencyZ        matrix.Float  `json:"frequencyZ,omitempty"`
+	WorldNoise        bool          `json:"worldNoise,omitempty"`
+	Lacunarity        matrix.Float  `json:"lacunarity,omitempty"`
+	Persistence       matrix.Float  `json:"persistence,omitempty"`
+	NoiseGamma        matrix.Float  `json:"noiseGamma,omitempty"`
+	NoiseSmooth       matrix.Float  `json:"noiseSmooth,omitempty"`
+	CageX             int           `json:"cageX,omitempty"`
+	CageY             int           `json:"cageY,omitempty"`
+	CageZ             int           `json:"cageZ,omitempty"`
+	Embedding         string        `json:"embedding,omitempty"`
+	SplitCaps         bool          `json:"splitCaps,omitempty"`
+	OperatorPadding   matrix.Vec3   `json:"operatorPadding,omitzero"`
+	PreSimplify       matrix.Float  `json:"preSimplify,omitempty"`
+	OuterValue        matrix.Float  `json:"outerValue,omitempty"`
+	CosineWeight      bool          `json:"cosineWeight,omitempty"`
+	SculptLayer       string        `json:"sculptLayer,omitempty"`
+	DiscardUntouched  bool          `json:"discardUntouched,omitempty"`
+	BoundaryFade      int           `json:"boundaryFade,omitempty"`
+	UseWinding        bool          `json:"useWinding,omitempty"`
+	TargetWinding     matrix.Float  `json:"targetWinding,omitempty"`
+	ToolWinding       matrix.Float  `json:"toolWinding,omitempty"`
+	CutterLocalBounds bool          `json:"cutterLocalBounds,omitempty"`
+	CutterWorldBounds bool          `json:"cutterWorldBounds,omitempty"`
+	HideCutterWire    bool          `json:"hideCutterWire,omitempty"`
+	CutterSolid       string        `json:"cutterSolid,omitempty"`
+	PathShape         string        `json:"pathShape,omitempty"`
+	RimOnly           bool          `json:"rimOnly,omitempty"`
+	Boundary          string        `json:"boundary,omitempty"`
+	WeightThreshold   matrix.Float  `json:"weightThreshold,omitempty"`
+	DensityScale      matrix.Float  `json:"densityScale,omitempty"`
+	ProjectBack       bool          `json:"projectBack,omitempty"`
+	ResampleUVs       bool          `json:"resampleUVs,omitempty"`
+	EdgeFlips         bool          `json:"edgeFlips,omitempty"`
+	PostIterations    int           `json:"postIterations,omitempty"`
+	PostSmooth        matrix.Float  `json:"postSmooth,omitempty"`
+	Smoothing         string        `json:"smoothing,omitempty"`
+	SharpAngle        matrix.Float  `json:"sharpAngle,omitempty"`
+	Mask              string        `json:"mask,omitempty"`
+	Channel           string        `json:"channel,omitempty"`
+	Color             matrix.Color  `json:"color,omitzero"`
+	Points            []matrix.Vec3 `json:"points,omitempty"`
+	PathTangents      []matrix.Vec3 `json:"pathTangents,omitempty"`
+	SpanTarget        matrix.Vec3   `json:"spanTarget,omitzero"`
+	Raster            *Raster       `json:"raster,omitempty"`
+	Source            *Mesh         `json:"source,omitempty"`
+	Brush             BrushOptions  `json:"brush,omitzero"`
+	// Has unexported fields.
+}
+
+func DefaultOperation(id string) Operation
+    DefaultOperation returns the initial editor settings before any brush
+    preferences are inherited from the previously selected tool.
+
+func EditOperationInputs(op Operation, edits []InputEdit) (Operation, error)
+    EditOperationInputs applies ordered edits atomically. Clone each affected
+    snapshot once, even if a patch changes many vertices or image samples.
+
+func (op Operation) BrushRadius(extent matrix.Vec3) matrix.Float
+    BrushRadius resolves adaptive sizing against the evaluated surface before a
+    stroke. The viewport already maintains these bounds for its pick tree.
+
+func (op *Operation) CheckOutputs() error
+
+func (op *Operation) ClearIncompatiblePaintPoints(previousMode string)
+    ClearIncompatiblePaintPoints handles mode edits without an explicit new
+    point list. A lasso polygon and a brush path use the same storage, so the
+    points cannot be carried across a change in their meaning. Other paint modes
+    can keep a stroke's points while they are inactive.
+
+func (op Operation) CloneSettings() Operation
+    CloneSettings isolates editable controls for a preview or partial update.
+    Embedded raster and mesh snapshots remain shared and immutable.
+
+func (op Operation) ColorUtility() bool
+    ColorUtility actions are evaluated once over the complete color buffer.
+    They are not pointer gestures and do not use the current brush footprint.
+
+func (op Operation) DrawProjectionBounds(box func(matrix.Vec3, matrix.Vec3))
+    DrawProjectionBounds emits terrain-space boxes around the shared projection
+    source, transformed once about its authored pivot and placed at each point.
+
+func (op Operation) HeightReference(p matrix.Vec3) (matrix.Float, matrix.Vec3)
+    HeightReference gives a signed distance to the work plane or an absolute
+    radius from the sphere center, plus the direction of increasing height.
+
+func (op Operation) LatticeHalfSize() matrix.Vec3
+    LatticeHalfSize resolves the shared radius fallback for each cage axis.
+
+func (op Operation) PaintPreview(m Mesh) Mesh
+    PaintPreview leaves unused faces as degenerate triangles so a preview ray's
+    face number still indexes the original mesh and its section map.
+
+func (op *Operation) ResampleCage(previous Operation) error
+    ResampleCage transfers authored offsets onto a different grid, preserving
+    the corners and the current interpolation kernel in normalized cage space.
+
+func (op *Operation) SampleTexture(u, v matrix.Float) matrix.Float
+
+func (op *Operation) SetStrokeHeight(first matrix.Vec3)
+    SetStrokeHeight resolves a first-hit target once, before a stroke is split
+    into editable stamps. Plane grid snapping uses the terrain's origin,
+    even when the artist has moved the reference plane away from the origin.
+
+func (op Operation) StampAxes() (matrix.Vec3, matrix.Vec3)
+    StampAxes returns tangent directions for displaying a rotated square stamp.
+
+func (op *Operation) TextureCoverage(u, v matrix.Float) matrix.Float
+
+func (op Operation) UsesInstanceCenters() bool
+    UsesInstanceCenters identifies tools whose points are independent
+    placements, rather than spline knots or a lattice of offsets.
+
+func (op Operation) ValidateSelection(m *Mesh) error
+    ValidateSelection checks an operation against its input, before preview or
+    replay. Group selection stores section IDs so a change in triangle order
+    cannot silently move an edit to another group.
+
+func (op Operation) WaterProfile() matrix.Vec3
+    WaterProfile returns the full width, depth and signed along-path velocity
+    for knots that do not have individual settings.
+
+type Placement struct {
+	Species   int         `json:"species"`
+	Candidate uint64      `json:"candidate"` // stable per species while triangle order is unchanged
+	Position  matrix.Vec3 `json:"position"`
+	Rotation  matrix.Vec3 `json:"rotation"`
+	Scale     matrix.Vec3 `json:"scale"`
+}
+    Placement is in the same local space as the source mesh. Species indexes
+    Document.Foliage, including hidden entries. Rotation is Euler degrees.
+
+func Scatter(m *Mesh, species []Foliage) ([]Placement, error)
+    Scatter samples triangles independently so painting or sculpting in one
+    region doesn't move unrelated candidates elsewhere on the same topology.
+
+type PointBounds struct {
+	Min matrix.Vec3 `json:"min"`
+	Max matrix.Vec3 `json:"max"`
+}
+    PointBounds preserves the original query, including empty space between the
+    last vertex and the box edges. New vertices may appear there on replay.
+
+func (b PointBounds) Valid() bool
+
+type PriorityLayer struct {
+	Name     string `json:"name"`
+	Priority int    `json:"priority"`
+}
+
+type Raster struct {
+	Width  int            `json:"width"`
+	Height int            `json:"height"`
+	Values []matrix.Float `json:"values"`
+	Colors []matrix.Color `json:"colors,omitempty"` // straight RGBA, independent of scalar heights
+}
+
+func DecodeHeightmap(data []byte) (*Raster, error)
+    DecodeHeightmap preserves the full range of 16-bit grayscale PNGs. Image row
+    zero maps to the -Z edge of the terrain. No display gamma is applied.
+
+func DecodeR16(data []byte, width, height int) (*Raster, error)
+    DecodeR16 decodes a row-major little-endian unsigned height field.
+
+func NewRaster(width, height int) (*Raster, error)
+    NewRaster creates an empty height or brush image using the same size bounds
+    as imported snapshots. Check dimensions before allocating.
+
+func ReadRaster(r io.Reader, ext string, width, height int) (*Raster, error)
+    ReadRaster imports a height or brush image. Only raw R16 images need
+    explicit dimensions. Bound the encoded input and decoded size separately.
+
+func (r *Raster) Pixel(i int) matrix.Color
+    Pixel supplies the natural grayscale fallback for older scalar-only
+    snapshots and R16 input. The index is zero-based.
+
+func (r *Raster) Sample(u, v matrix.Float) matrix.Float
+    Sample bilinearly filters a raster with clamp-to-edge addressing.
+
+type SavedSource struct {
+	// Has unexported fields.
+}
+    SavedSource lets a deferred Stage edit verify its source at commit without
+    retaining the entire terrain, undo history or a mutable draft.
+
+func (s SavedSource) Check(root *os.Root) error
+
+type Session struct {
+	Doc        Document
+	Mesh       Mesh
+	Placements []Placement
+	Active     int // depth-first layer index
+	Revision   uint64
+	Dirty      bool
+	Path       string
+
+	// Has unexported fields.
+}
+
+func New(name string, base Mesh) (*Session, error)
+
+func Open(root *os.Root, p string) (*Session, error)
+
+func (s *Session) AddLayer(name string) error
+
+func (s *Session) AllFoliageCandidates(index int) []uint64
+    AllFoliageCandidates returns visible placements in the inspector order.
+
+func (s *Session) Apply(op Operation) error
+
+func (s *Session) ApplyBase(op Operation) error
+    ApplyBase keeps the initial surface and the empty sculpt layer created by
+    the workspace together as one undoable action.
+
+func (s *Session) BeginStroke()
+
+func (s *Session) BindDefinition(root *os.Root, name string) error
+    BindDefinition refreshes matching root priorities while preserving local
+    layers and operations. A failed replay leaves the previous snapshot intact.
+
+func (s *Session) BuildTo(layer, operation int) (*Session, BuildMeasure, error)
+    BuildTo evaluates the visible prefix through a zero-based layer or operation
+    (-1 for the entire layer). Only a temporary replay plan is shortened.
+    Even the returned preview contains the complete source.
+
+func (s *Session) BuildWithout(layer, operation int) (*Session, BuildMeasure, error)
+    BuildWithout replays all downstream rows with one operation temporarily
+    disabled. Its cost measures full replay and bounds include downstream
+    effects.
+
+func (s *Session) CancelStroke()
+
+func (s *Session) CheckSaved(root *os.Root) error
+    CheckSaved verifies that the live source still matches the last successful
+    save or open. Publishing must not quietly replace a newer artist edit.
+
+func (s *Session) Clone() *Session
+
+func (s *Session) Edit(change func(*Document) error) error
+    Edit isolates arbitrary changes from the live document until replay
+    succeeds.
+
+func (s *Session) EditBuildProfile(action, name string) error
+
+func (s *Session) EditFoliage(index int, edit FoliageEdit) error
+    EditFoliage edits the species, with density paint stored in the same
+    undoable layer stack as Attribute Paint. Pin and exclusion edits don't
+    modify geometry, so they can reuse the evaluated surface.
+
+func (s *Session) EditPreset(action, target string, entry ToolPreset) error
+    EditPreset records a palette-only change. Geometry, foliage placement and
+    active layer stay intact. Undo/redo restore the palette in document order.
+
+func (s *Session) EditVariant(action, target, profile string) error
+
+func (s *Session) EndStroke()
+
+func (s *Session) InvalidFoliageCandidates(index int) []uint64
+    InvalidFoliageCandidates includes detached planted instances that have no
+    visible placement, plus individual offsets that lift plants clear of the
+    mesh. Species surface offsets are intentional and remain in effect.
+
+func (s *Session) Layer(index int) *Layer
+
+func (s *Session) LayerAction(action string) error
+
+func (s *Session) LayerActionAt(index int, action string) error
+    LayerActionAt applies a row button directly. A refused edit leaves the
+    previous selection intact, and undo restores the previously active layer.
+
+func (s *Session) LayerLocked(index int) bool
+
+func (s *Session) LayerStack() []LayerState
+
+func (s *Session) Layers() []*Layer
+
+func (s *Session) MarkClean()
+
+func (s *Session) MeshAt(layer, operation int, subpriority *int) (*Mesh, error)
+    MeshAt returns a read-only surface at a terrain stack checkpoint. Source
+    indices are one-based. Layer zero selects the completed surface. Operation
+    zero includes the whole layer. A subpriority instead samples immediately
+    before all writers at that priority to avoid feeding a write into itself.
+
+func (s *Session) MoveOperation(index, destination, rank int) error
+    MoveOperation changes the priority layer and final rank in a single replay.
+    Indices are zero-based. Rank -1 appends after the last operation.
+
+func (s *Session) OperationAction(index int, action string, op Operation) error
+
+func (s *Session) ProfileOperations(bounds *matrix.Vec3MinMax, offset, limit int) ([]BuildMeasure, int, error)
+    ProfileOperations records row costs during one replay. Filter bounds are
+    inclusive, in terrain coordinates. Limit retained results for long strokes.
+
+func (s *Session) Redo() bool
+
+func (s *Session) RefreshDefinition(root *os.Root) error
+
+func (s *Session) Relocate(root *os.Root, newPath string) error
+    Relocate follows an asset move without dropping unsaved changes or giving
+    the document a new Stage identity. Reject replacements with different bytes.
+
+func (s *Session) ReplaceGenerated(layer, subpriority int, label string, ops []Operation) error
+    ReplaceGenerated preserves hand edits and the source order of other groups.
+    One generation produces at most one undo entry, including removal of a
+    group.
+
+func (s *Session) Save(root *os.Root, p string) error
+
+func (s *Session) SaveDefinition(root *os.Root, name string) error
+    SaveDefinition explicitly publishes settings, never source geometry or
+    operation inputs. Refuse to replace a different author's newer settings.
+
+func (s *Session) SavedSource() (SavedSource, error)
+
+func (s *Session) SelectFoliage(index int, center matrix.Vec3, radius matrix.Float, lasso bool) []uint64
+    SelectFoliage returns one nearest plant or all plants under a lasso brush.
+
+func (s *Session) SpawnPoints(layer, subpriority int, label string, op Operation, points []SpawnPoint) error
+
+func (s *Session) SpeciesAction(index int, action string) error
+    SpeciesAction keeps both authoring paths in agreement about duplication.
+    The new species shares the named paint mask, but owns its pin history.
+
+func (s *Session) Stroking() bool
+
+func (s *Session) UnbindDefinition() error
+
+func (s *Session) Undo() bool
+
+func (s *Session) UpdateMoveStroke(point matrix.Vec3) error
+    UpdateMoveStroke edits the single drag command created since mouse-down.
+    The original center, pressure, selection and brush settings stay fixed.
+
+func (s *Session) WritePoints(layer, subpriority int, label string, lo, hi matrix.Vec3, rows []TerrainPoint) error
+    WritePoints rechecks correspondence against the exclusive source checkpoint.
+    A partial query cannot accidentally erase a previous complete write.
+
+func (s *Session) WritePointsWithStrength(layer, subpriority int, label string, bounds PointBounds, rows []TerrainPoint, strength matrix.Float) error
+
+type SpawnPoint struct {
+	Position matrix.Vec3  `json:"position"`
+	Rotation *matrix.Vec3 `json:"rotation,omitempty"`
+	Scale    *matrix.Vec3 `json:"scale,omitempty"`
+}
+    SpawnPoint describes a single patch, texture or mesh projection. Nil
+    transforms inherit the shared projection settings.
+
+type SurfaceProjection struct {
+	Hit                                         bool
+	Face, Section                               int
+	Indices                                     [3]uint32
+	Barycentric, Position, Normal, VertexNormal matrix.Vec3
+	UV                                          matrix.Vec2
+	Color                                       matrix.Color
+	Distance                                    matrix.Float
+	Weights                                     map[string]matrix.Float
+}
+    SurfaceProjection samples the same triangle that a ray intersects, even
+    under overhangs or on disconnected surfaces. Indices and Face start at 1.
+
+type TerrainPoint struct {
+	Vertex   int                     `json:"vertex"`
+	Source   matrix.Vec3             `json:"source"`
+	Position matrix.Vec3             `json:"position"`
+	Normal   matrix.Vec3             `json:"normal,omitzero"`
+	Weights  map[string]matrix.Float `json:"weights,omitempty"`
+}
+    TerrainPoint retains a source position and vertex number because a mesh can
+    contain multiple coincident vertices with different attributes.
+
+type Tool struct {
+	Group string `json:"group"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+}
+    Tool IDs are persisted in terrain documents and used by Lua.
+
+func Tools() []Tool
+
+type ToolField struct{ ID, Label, Kind, Help string }
+    ToolField describes an editable property shared by workspace and automation.
+
+func SpeciesFields() []ToolField
+
+func ToolFields() []ToolField
+
+func (f ToolField) Axes() []int
+
+func (f ToolField) ShapeLabel(tool string) string
+    ShapeLabel disambiguates shared values without changing the serialized keys.
+
+type ToolPreset struct {
+	Name        string    `json:"name"`
+	Description string    `json:"description,omitempty"`
+	Settings    Operation `json:"settings"`
+}
+    ToolPreset is an ordered, named entry in the terrain's shared tool palette.
+    Capture the complete editable input, including an alpha or cutter snapshot,
+    without giving it any influence over the evaluated terrain.
+
+type VertexInspection struct {
+	Position, Normal matrix.Vec3
+	Color            matrix.Color
+	UV               matrix.Vec2
+	NormalGroup      uint32
+	Weights          map[string]matrix.Float
+}
+    VertexInspection matches a terrain.sample result. A mesh without painted
+    colors uses white, just like the rendered surface.
+
+type WaterSurface struct {
+	ID, Name, Material string
+	Mesh               Mesh
+}
+    WaterSurface is a derived, independently renderable mesh. Never include
+    water in the solid BVH, the foliage sampler or terrain collision.
+

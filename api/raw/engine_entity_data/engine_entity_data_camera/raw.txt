@@ -1,0 +1,59 @@
+package engine_entity_data_camera // import "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
+
+
+FUNCTIONS
+
+func BindingKey() string
+
+TYPES
+
+type CameraEntityData struct {
+	PixelPerfect    bool       `tip:"Use the project pixel grid for this orthographic camera. Overrides Width, Height and FitViewport."`
+	ReferenceWidth  int        `default:"320" tip:"Width of the reference view in art pixels."`
+	ReferenceHeight int        `default:"180" tip:"Height of the reference view in art pixels."`
+	PixelFraming    string     `default:"fixed" options:"fixed,expand" tip:"Center a fixed view with bars or show extra complete rows and columns."`
+	PixelSnapping   string     `default:"reference" options:"reference,screen" tip:"Align sprites to reference pixels or individual screen pixels."`
+	Width           float32    `default:"0" tip:"Set projection width. With Height this sets perspective aspect or orthographic world width. Zero uses the viewport width."`
+	Height          float32    `default:"0" tip:"Set projection height. With Width this sets perspective aspect or orthographic world height. Zero uses the viewport height."`
+	FOV             float32    `clamp:"60,45,120" tip:"Set the perspective field of view in degrees. Higher angles fit more of the scene in view."` //default,min,max
+	NearPlane       float32    `default:"0.01" tip:"Clip geometry closer to the camera than this distance. Raising it improves depth precision."`
+	FarPlane        float32    `default:"500.0" tip:"Clip geometry beyond this distance from the camera."`
+	Type            CameraType `tip:"Choose perspective projection, a turntable camera or orthographic projection with no distance scaling."`
+	IsMainCamera    bool       `tip:"Make this the primary game camera when the component initializes."`
+	FitViewport     bool       `tip:"Expand the orthographic view to preserve the authored framing when the viewport aspect ratio changes."`
+}
+
+func NewCameraDataBinding() CameraEntityData
+
+func (c CameraEntityData) Init(e *engine.Entity, host *engine.Host)
+
+func (c CameraEntityData) NewCamera(t *matrix.Transform, vw, vh float32) cameras.Camera
+    NewCamera constructs a camera with the authored projection and world pose.
+
+func (c CameraEntityData) NewCameraForPPU(t *matrix.Transform, vw, vh, ppu float32) cameras.Camera
+
+func (c CameraEntityData) NewPreviewCamera(t *matrix.Transform, vw, vh float32) cameras.Camera
+    NewPreviewCamera frames the authored camera for a requested output shape.
+    A fixed orthographic view keeps its long edge when rotating a preview.
+    An explicit single axis stays fixed. FitViewport keeps both authored minima.
+    Only the preview copy changes, leaving the runtime camera and Stage intact.
+
+func (c CameraEntityData) NewPreviewCameraForPPU(t *matrix.Transform, vw, vh, ppu float32) cameras.Camera
+
+func (c CameraEntityData) ProjectionSize(vw, vh float32) (float32, float32)
+    ProjectionSize resolves authored world extents against a game window or
+    preview.
+
+type CameraModule struct {
+	// Has unexported fields.
+}
+
+func (c *CameraModule) SetAsActive()
+
+type CameraType int
+
+const (
+	CameraTypePerspective CameraType = iota
+	CameraTypeOrthographic
+	CameraTypeTurntable
+)

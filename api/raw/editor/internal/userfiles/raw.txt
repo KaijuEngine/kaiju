@@ -1,0 +1,6 @@
+package userfiles // import "kaijuengine.com/editor/internal/userfiles"
+
+
+FUNCTIONS
+
+func Lock(string) (func(), error)

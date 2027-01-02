@@ -1,0 +1,54 @@
+package build_dialog // import "kaijuengine.com/editor/editor_overlay/build_dialog"
+
+
+TYPES
+
+type Action string
+
+const (
+	Build   Action = "build"
+	Open    Action = "open"
+	BuildTo Action = "buildTo"
+	Run     Action = "run"
+)
+type Config struct {
+	PreferredMode string
+	ProjectDir    string
+	Remember      func(string)
+	Start         func(Request) (string, error)
+	OnClose       func()
+}
+
+type Dialog struct {
+	// Has unexported fields.
+}
+
+func Show(host *engine.Host, cfg Config) (*Dialog, error)
+
+func (d *Dialog) Close()
+
+func (d *Dialog) Finish(message string, cancelled, retryOutput bool)
+    Finish keeps the selection after errors. Only a completed build can retry
+    the folder open or launch step without compiling again.
+
+func (d *Dialog) JobID() string
+
+func (d *Dialog) Progress(status string)
+
+func (d *Dialog) Update()
+
+type Request struct {
+	Platform, Mode string
+	Action         Action
+	OutputDir      string
+	RetryID        string
+}
+
+func (r Request) IsIOS() bool
+
+func (r Request) Validate() error
+
+func (r Request) ValidateForDisplay(m *localization.Messages) error
+    ValidateForDisplay keeps interactive feedback separate from automation
+    errors.
+

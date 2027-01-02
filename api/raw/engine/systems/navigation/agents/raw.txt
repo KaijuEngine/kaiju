@@ -1,0 +1,184 @@
+package agents // import "kaijuengine.com/engine/systems/navigation/agents"
+
+Package agents follows navigation routes on a fixed simulation clock. Each World
+owns one planner. Its operations, callbacks and the planner must run on the same
+thread. All positions are world-space feet in metres.
+
+TYPES
+
+type Agent struct {
+	ID, Profile              string
+	Position, Velocity, Goal nav.Position
+	Yaw                      float32
+	Status                   nav.PathStatus
+	Request                  nav.RequestID
+}
+    Agent is an independent snapshot of a moving or arrived agent.
+
+type Box3D struct {
+	World  box3d.WorldId
+	Filter box3d.QueryFilter
+	Self   box3d.BodyId
+}
+    Box3D queries a live physics world outside its simulation step. Supply
+    box3d.DefaultQueryFilter() or a mask selecting the collidable geometry.
+    Self is ignored along with sensors. Each agent can reuse one Box3D.
+
+func (c *Box3D) Floor(feet nav.Position, r, limit float32) float32
+    Floor tests for a support close enough to step out of water.
+
+func (c *Box3D) Vertical(feet nav.Position, dy, r, h float32) (nav.Position, bool)
+
+func (c *Box3D) Walk(feet, delta nav.Position, r, h, step float32) (nav.Position, bool)
+
+type Collision interface {
+	Walk(feet, delta nav.Position, radius, height, step float32) (nav.Position, bool)
+	Vertical(feet nav.Position, dy, radius, height float32) (nav.Position, bool)
+	Floor(feet nav.Position, radius, limit float32) float32
+}
+    Collision is a local view of the scene, excluding the moving agent. Walk
+    and Vertical return the position reached and whether motion was blocked.
+    Floor returns the highest support at or below limit.
+
+type Options struct {
+	Steering  nav.Steering
+	Avoidance nav.Avoidance
+	Collision func(id string, feet nav.Position, reach float32) Collision
+	// UseCollision optionally selects which agents use Collision. Returning
+	// false projects movement on the navmesh instead of running physics.
+	UseCollision    func(id string) bool
+	Moved           func(Agent)
+	Water           func(x, z float32) (Water, bool)
+	IntersectsWater func(from, to nav.Position) bool
+	Neighbor        func(self, other string) bool
+	Active          func(nav.Position) bool
+	FullRate        func(id string) bool
+	Cadence         simlod.Policy
+}
+    Options supplies optional scene queries. With no collision callback,
+    the motor follows the projected navmesh. Moved is called after each actual
+    movement, for instance to synchronize the agent's collider. Callbacks must
+    not add, remove or retarget agents while Step is running.
+
+type Pose struct {
+	Position, Rotation, Scale nav.Position
+}
+    Pose uses Euler angles in degrees and unit scale for an unscaled owner.
+    Owners can be supplied without a live entity, e.g. for a dormant sector.
+
+func (p Pose) Relative(child Pose) (Pose, error)
+    Relative expresses a world-space pose in the owner's local coordinates.
+
+type Silhouette struct {
+	Owner    string  `json:"owner"`
+	Local    Pose    `json:"local"`
+	Box      nav.Box `json:"box"`
+	Enabled  bool    `json:"enabled"`
+	Blocking bool    `json:"blocking"`
+}
+    Silhouette reports the requested box and its effective blocking state.
+    An inactive or zero-scale owner suspends cutting without changing Enabled.
+
+type SteeringSample struct {
+	Waypoint  int          `json:"waypoint"`
+	Desired   nav.Position `json:"desired"`
+	Avoided   nav.Position `json:"avoided"`
+	Neighbors int          `json:"neighbors"`
+}
+    SteeringSample is the last motor decision, before collision resolution.
+    These diagnostics are independent of the deterministic checkpoint.
+
+type Water struct {
+	Surface, Bed float32
+	Current      nav.Vec2
+}
+
+type World struct {
+	// Has unexported fields.
+}
+
+func New(runtime nav.Runtime, o Options) (*World, error)
+    New accepts a regular or streamed runtime. Create a separate World for each
+    independent simulation, even if they share a baked mesh.
+
+func (w *World) Agent(id string) (Agent, bool)
+
+func (w *World) AppendCheckpoint(b []byte) ([]byte, error)
+    AppendCheckpoint writes a deterministic snapshot to caller-owned storage.
+    Keep per-agent motion and the potentially large planner payload binary.
+    Cosmetic interpolation is deliberately excluded from simulation rollback.
+
+func (w *World) BindSilhouette(id, ownerID string, box nav.Box, enabled bool) error
+    BindSilhouette adds or replaces a world-space cut. When ownerID is nonempty,
+    preserve the relative pose through all subsequent owner updates.
+
+func (w *World) CancelMove(id string)
+
+func (w *World) Capture() ([]byte, error)
+
+func (w *World) DisplayPose(id string, fraction float32) (nav.Position, float32, bool)
+    DisplayPose smooths lower-frequency motor steps without feeding a cosmetic
+    transform back into the simulation. Fraction is sub-tick time.
+
+func (w *World) ForgetOwner(id string) bool
+    ForgetOwner releases a destroyed owner's pose once its last silhouette has
+    been removed. Keep dormant owners registered for sector reloads.
+
+func (w *World) MoveTo(id string, start, goal nav.Position, profile string) error
+    MoveTo starts or replaces a route. Repeating an unchanged command preserves
+    its search frontier. Use SetPosition for external corrections.
+
+func (w *World) NavStatus(id string) nav.PathStatus
+
+func (w *World) Owner(id string) (pose Pose, active, found bool)
+    Owner returns the last supplied owner pose, active state and whether it
+    exists.
+
+func (w *World) RemoveSilhouette(id string)
+
+func (w *World) Restored(data []byte) (*World, error)
+    Restored validates the entire checkpoint before exposing a new World.
+    Callers can commit it after any other simulation subsystems validate.
+
+func (w *World) Runtime() nav.Runtime
+
+func (w *World) SetObservers(points []nav.Position)
+    SetObservers enables distance-based movement cadence. Nil runs at full rate.
+    A non-nil empty slice sleeps all motors without accruing elapsed time.
+
+func (w *World) SetOwner(id string, pose Pose, active bool) error
+    SetOwner updates all attached boxes. Inactive or zero-scale owners
+    temporarily stop cutting. Use active=false when the owner is destroyed.
+
+func (w *World) SetPosition(id string, pos nav.Position) error
+    SetPosition corrects the feet position after external movement. A teleport
+    off the current corridor starts a fresh search.
+
+func (w *World) SetSilhouette(id string, enabled bool) bool
+    SetSilhouette toggles a single box or all boxes bound to an owner.
+
+func (w *World) SetSpeed(id string, speed float32) error
+    SetSpeed overrides land speed for the next Step only, for root motion.
+
+func (w *World) Silhouette(id string) (Silhouette, bool)
+
+func (w *World) Steering(id string) (SteeringSample, bool)
+
+func (w *World) Step(dt float32, budget int) error
+    Step advances the planner and follows paths using a single snapshot of
+    neighbor positions. The budget counts polygon expansions.
+
+func (w *World) StepWithCollision(dt float32, budget int, query func(string, nav.Position, float32) Collision) error
+    StepWithCollision temporarily overrides the collision query for one step.
+    The physics scene need only be alive for the duration of the call.
+
+func (w *World) VisitAgents(visit func(Agent))
+    VisitAgents and VisitSilhouettes report independent diagnostic snapshots.
+    The caller must not modify the world during either visit.
+
+func (w *World) VisitSilhouettes(visit func(Silhouette))
+
+func (w *World) WithDetail(detail nav.Runtime, keys []worldstream.Coord) (*World, error)
+    WithDetail stages the same agents on a fresh local planner. Owner state and
+    cuts are retained even when an owner is outside the loaded window.
+

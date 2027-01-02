@@ -1,0 +1,48 @@
+package materialcook // import "kaijuengine.com/editor/authoring/materialcook"
+
+Package materialcook builds Studio programs with the editor's renderer SDK.
+The authoring tools and the derived products for older projects share it.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+FUNCTIONS
+
+func Build(ctx context.Context, doc materials.Document, opt materialbuild.Options) (rendering.MaterialData, error)
+    Build builds previews and published assets with the matching SDK headers. A
+    packaged editor has no on-disk shader checkout. Each job owns its temporary
+    include directory so cancelling a preview cannot disturb a concurrent save.
+
+func Options(s ms.State, id string) materialbuild.Options
+    Options keeps previews and published programs on the same mesh ABI.
+
+func Refresh(ctx context.Context, data *rendering.MaterialData, state ms.State) error
+    Refresh replaces only the generated program. Keep texture overrides, passes
+    and authored values, including a quality candidate's own shader identity.
+
+func RefreshVirtual(ctx context.Context, data *rendering.MaterialData, state ms.State, products map[string]materials.VirtualTexture) error
+    RefreshVirtual regenerates the private streaming ABI when a texture import
+    setting changes, including when the last streamed texture becomes ordinary.
+
+func Upgrade(ctx context.Context, raw []byte) ([]byte, bool, error)
+    Upgrade returns a runtime-only product for a pre-upgrade Studio asset.
+    Never replace the source, whose exact bytes can be part of a bake approval.
+    Native assets, camera effects and current programs use the original bytes.
+
+func UpgradeVirtual(ctx context.Context, raw []byte, products map[string]materials.VirtualTexture) ([]byte, bool, error)
+    UpgradeVirtual returns a derived program and the original Studio source.
+    Native materials, camera effects and unrelated assets pass through
+    unchanged.
+
+
+TYPES
+
+type Batch struct {
+	// Has unexported fields.
+}
+    Batch shares a single SDK snapshot across the materials in one import.
+    Use it sequentially and defer Close before the first Build.
+
+func (b *Batch) Build(ctx context.Context, doc materials.Document, opt materialbuild.Options) (rendering.MaterialData, error)
+
+func (b *Batch) Close()
+

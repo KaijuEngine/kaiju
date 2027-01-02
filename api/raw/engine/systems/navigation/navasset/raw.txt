@@ -1,0 +1,31 @@
+package navasset // import "kaijuengine.com/engine/systems/navigation/navasset"
+
+Package navasset stores Stage-owned navigation separately from authored data.
+A small checksummed index addresses independent, immutable sector products.
+
+FUNCTIONS
+
+func Encode(id string, m *nav.Mesh, size int) (map[string][]byte, error)
+    Encode leaves the baker's tile slices and compressed layer buffers
+    untouched. A zero sector size stores the entire mesh in one product without
+    a graph.
+
+func Key(id string) string
+
+TYPES
+
+type Asset struct {
+	Mesh    *nav.Mesh
+	Graph   *nav.RegionGraph
+	Sectors []coord
+
+	// Has unexported fields.
+}
+
+func Load(read func(string) ([]byte, error), id string) (*Asset, error)
+
+func (a *Asset) Detail(keys []coord) (*nav.Mesh, error)
+    Detail reads only requested sectors. Nil selects all sectors. Empty areas
+    within a streaming window need no product. Preserve canonical tile order
+    across residency changes for Detour reference and checkpoint stability.
+

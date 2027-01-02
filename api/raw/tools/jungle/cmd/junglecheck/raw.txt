@@ -1,0 +1,5 @@
+Command junglecheck compares completed built-in jungle-traversal runs. Keep the
+JSON report and all PNGs together for each run. Timing is reported for review,
+since one replay cannot establish a speedup. Repeat -baseline and -candidate
+in matching order to measure consistency. MovingPoses identifies diagnostic
+captures that perturb frame timings.

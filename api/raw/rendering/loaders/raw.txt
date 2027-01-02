@@ -1,0 +1,31 @@
+package loaders // import "kaijuengine.com/rendering/loaders"
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+FUNCTIONS
+
+func FBX(path string, assetDB assets.Database) (load_result.Result, error)
+func GLTF(path string, assetDB assets.Database) (load_result.Result, error)
+func GLTFInstances(graph *gltf.GLTF, buffers [][]byte, node int) (*load_result.MeshInstances, error)
+    GLTFInstances reads a node's EXT_mesh_gpu_instancing transforms without
+    decoding or duplicating any mesh geometry. The Stage hierarchy importer uses
+    the same accessor path as the SDK, including sparse/strided data.
+
+func GLTFWithOptions(path string, assetDB assets.Database, opts GLTFLoadOptions) (load_result.Result, error)
+func OBJ(path string, assetDB assets.Database) (load_result.Result, error)
+func ObjToRaw(objData string) ([]*objBuilder, objLibrary, error)
+func TrySelectResultMesh(mesh *load_result.Mesh,
+	e *engine.Entity, ray geometry.Ray) (matrix.Float, bool)
+
+TYPES
+
+type GLTFLoadOptions struct {
+	// Scene selects a zero-based scene. Nil uses the default or first scene.
+	Scene *int
+	// AllScenes retains every mesh for asset databases with stable submesh keys.
+	AllScenes bool
+	Workers   int
+}
+

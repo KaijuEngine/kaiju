@@ -1,0 +1,13 @@
+package texfilter // import "kaijuengine.com/rendering/internal/texfilter"
+
+Package texfilter combines per-view material filtering with desktop overrides.
+
+FUNCTIONS
+
+func MaxAnisotropy() uint32
+    MaxAnisotropy returns zero to keep the backend default or one for trilinear.
+
+func Resolve(profile int) uint32
+    Resolve selects the stricter of the view and process limits. Zero means
+    unrestricted. Mobile platforms only apply the view's own setting.
+

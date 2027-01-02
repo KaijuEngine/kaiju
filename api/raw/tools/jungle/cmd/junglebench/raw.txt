@@ -1,0 +1,2 @@
+Command junglebench verifies the extraction and measures CPU visibility and
+cooking.

@@ -1,0 +1,166 @@
+package load_result // import "kaijuengine.com/rendering/loaders/load_result"
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+TYPES
+
+type AnimBone struct {
+	Weights       *MorphKey
+	NodeIndex     int
+	PathType      AnimationPathType
+	Interpolation AnimationInterpolation
+	// Could be Vec3 or Quaternion, doing this because Go doesn't have a union
+	Data     [4]matrix.Float
+	Tangents *AnimTangents
+}
+
+type AnimKeyFrame struct {
+	Bones []AnimBone
+	Time  float32
+}
+
+type AnimTangents struct {
+	In, Out matrix.Vec4
+}
+    AnimTangents are component derivatives per second, in the same order as
+    AnimBone.Data. Quaternion derivatives are WXYZ and must not be normalized.
+
+type Animation struct {
+	Name   string
+	Frames []AnimKeyFrame
+}
+
+type AnimationInterpolation = int
+
+const (
+	AnimInterpolateInvalid AnimationInterpolation = iota - 1
+	AnimInterpolateLinear
+	AnimInterpolateStep
+	AnimInterpolateCubicSpline
+)
+type AnimationPathType = int
+
+const (
+	AnimPathInvalid AnimationPathType = iota - 1
+	AnimPathTranslation
+	AnimPathRotation
+	AnimPathScale
+	AnimPathWeights
+)
+type Camera struct {
+	Name, Type   string
+	Perspective  *struct{ AspectRatio, YFov, ZNear, ZFar float32 }
+	Orthographic *struct{ XMag, YMag, ZNear, ZFar float32 }
+}
+    Camera stores the source projection. YFov is in radians. A zero perspective
+    far plane means infinite depth and a zero aspect follows the viewport.
+
+type InfluenceSet = rendering.InfluenceSet
+
+type InstanceAttribute struct {
+	Type          string
+	ComponentType int
+	Normalized    bool
+	Data          []byte
+}
+    InstanceAttribute stores application-specific attributes such as _ID.
+    Data contains consecutive glTF elements without inter-element stride.
+
+type Joint struct {
+	Helper bool // transform-only ancestor, outside the skin palette
+	Id     int32
+	Skin   matrix.Mat4
+}
+
+type Mesh struct {
+	Topology          string // Empty for triangles, "Lines" or "Points" for other lists.
+	HasUV1            bool
+	Skin              *Skin
+	AdditionalWeights [][]InfluenceSet
+	Node              *Node
+	Name              string
+	MeshName          string
+	// SourceMeshName preserves a format's original name (even if empty)
+	// separately from the path-qualified runtime mesh identifier.
+	SourceMeshName      *string
+	Verts               []rendering.Vertex
+	MorphTargets        []MorphTarget
+	Indexes             []uint32
+	Textures            map[string]string
+	MaterialAlphaMode   string
+	MaterialAlphaCutoff matrix.Float
+	MaterialDoubleSided bool
+}
+
+func (mesh *Mesh) ScaledRadius(scale matrix.Vec3) matrix.Float
+
+type MeshInstance struct {
+	Position matrix.Vec3
+	Rotation matrix.Quaternion
+	Scale    matrix.Vec3
+}
+    MeshInstance is relative to the source node, just like a child transform.
+    It applies only to that node's mesh primitives, not its children or light.
+
+type MeshInstances struct {
+	Transforms []MeshInstance
+	Attributes map[string]InstanceAttribute
+}
+
+type MorphKey struct {
+	Values, In, Out []matrix.Float
+}
+    MorphKey contains all targets for one node at one time. Cubic derivatives
+    are in weight units per second and use the same target order.
+
+type MorphTarget = rendering.MorphTarget
+
+type Node struct {
+	Instances  *MeshInstances
+	Camera     *Camera
+	Light      *PunctualLight
+	InScene    bool // glTF nodes retain document indices for skins and animation
+	Id         int32
+	Name       string
+	Parent     int
+	Position   matrix.Vec3
+	Rotation   matrix.Quaternion
+	Scale      matrix.Vec3
+	Attributes map[string]any
+	IsAnimated bool
+}
+
+type PunctualLight struct {
+	Name, Type       string
+	Color            matrix.Vec3
+	Intensity, Range float32
+	Spot             struct{ InnerConeAngle, OuterConeAngle float32 }
+}
+    PunctualLight stores glTF radiometric settings. Cone angles are radians.
+
+type Result struct {
+	SceneNames   []string
+	SceneRoots   []int32
+	Skins        []Skin
+	Nodes        []Node
+	Meshes       []Mesh
+	Animations   []Animation
+	Joints       []Joint
+	TextureBytes map[string][]byte
+}
+
+func (r *Result) Add(name, meshName string, verts []rendering.Vertex, indexes []uint32, textures map[string]string, node *Node)
+
+func (r *Result) Extract(names ...string) Result
+
+func (r *Result) IsTreeAnimated(nodeIdx int) bool
+
+func (r *Result) IsValid() bool
+
+func (r *Result) NodeByName(name string) *Node
+
+type Skin struct {
+	Name   string
+	Joints []Joint
+}
+

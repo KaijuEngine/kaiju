@@ -1,0 +1,2 @@
+Build the inputs for the standalone Android Vulkan sampler using Kaiju's own
+runtime codec. No CGO or Android app install is involved.

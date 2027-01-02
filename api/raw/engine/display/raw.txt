@@ -1,0 +1,104 @@
+package display // import "kaijuengine.com/engine/display"
+
+Package display resolves project display settings without depending on a window
+or GPU.
+
+CONSTANTS
+
+const AssetKey = ".game-display"
+
+FUNCTIONS
+
+func Preview(r Size, w, h int) (int, int)
+    Preview preserves the tool's long edge when switching orientation.
+
+
+TYPES
+
+type Config struct {
+	AndroidRenderPercent int
+	Aspect, Startup      Size
+	Locked, Restricted   bool
+	Sizes                []Size
+}
+
+func (c Config) Allows(s Size) bool
+
+func (c Config) Area(client Size) image.Rectangle
+
+func (c Config) Compatible(s Size) bool
+
+func (c Config) Launch(work, code, defaults Size) Size
+
+type PresentMode uint8
+    PresentMode is a game preference. Save this value, since the actual
+    presentation policy can change with the display or renderer.
+
+const (
+	PresentModeAuto PresentMode = iota // Vulkan prefers Mailbox, then Immediate (may tear), then FIFO.
+	PresentModeVSync
+	PresentModeNoVSync // Allow tearing when supported.
+	PresentModeMailbox
+)
+func (m PresentMode) Valid() bool
+
+type PresentationPolicy string
+    PresentationPolicy describes what the renderer configured, not measured
+    latency or frame rate. DXGI flip can drop queued frames like Mailbox but
+    does not provide Vulkan's single-entry queue guarantee.
+
+const (
+	PresentationNone        PresentationPolicy = ""
+	PresentationFIFO        PresentationPolicy = "FIFO"
+	PresentationMailbox     PresentationPolicy = "Mailbox"
+	PresentationImmediate   PresentationPolicy = "Immediate"
+	PresentationDXGIFlip    PresentationPolicy = "DXGIFlip"
+	PresentationDXGIVSync   PresentationPolicy = "DXGIVSync"
+	PresentationDXGITearing PresentationPolicy = "DXGITearing"
+)
+type PresentationStatus struct {
+	Requested PresentMode
+	Active    PresentationPolicy
+	Supported bool
+	Pending   bool
+	LastError error
+}
+    PresentationStatus is a snapshot for a game's display menu. Supported
+    describes the renderer's controls. A normal fallback is not an error.
+
+type Preset struct {
+	Name  string
+	Ratio Size
+}
+
+func Presets(raw string) ([]Preset, error)
+
+type Settings struct {
+	AndroidRenderPercent int `json:",omitempty"`
+	Aspect               string
+	Locked               bool
+	Startup              string
+	Restricted           bool
+	Resolutions          string
+}
+    Settings keeps text fields comparable and independently editable by the
+    settings inspector.
+
+func (s Settings) DefaultRatio() Size
+
+func (s Settings) Parse() (Config, error)
+
+type Size struct{ Width, Height int }
+
+func Fit(bounds, ratio Size) Size
+    Fit preserves proportions to the nearest pixel, without exceeding the
+    bounds.
+
+func (s Size) Contains(t Size) bool
+
+func (s Size) Matches(t Size) bool
+
+func (s Size) String() string
+
+func (s Size) Valid() bool
+

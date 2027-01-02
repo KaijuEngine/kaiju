@@ -1,0 +1,119 @@
+package vfx_workspace // import "kaijuengine.com/editor/editor_workspace/vfx_workspace"
+
+
+CONSTANTS
+
+const ID = "vfx"
+
+TYPES
+
+type PreviewCapture struct {
+	// Has unexported fields.
+}
+    PreviewCapture borrows the visible viewport, not the artist's simulation.
+    Replaying a separate transport keeps even a partially completed scrub intact
+    on cancellation. The editor thread owns this and all playback operations.
+
+func (c *PreviewCapture) Close()
+
+func (c *PreviewCapture) Sample(at *float64) (map[string]any, error)
+    Sample requests a seek and reports progress without blocking the UI thread.
+    An empty result means the next workspace update must advance the simulation.
+
+func (c *PreviewCapture) SetMoving(moving bool)
+    SetMoving overrides the source path for this capture only.
+
+func (c *PreviewCapture) SetParameters(values vfx.ParameterValues) error
+    SetParameters replaces all overrides on the private capture playback.
+
+func (c *PreviewCapture) SetTrigger(name string) error
+    SetTrigger overrides the preview's tick-zero event for this capture only.
+
+func (c *PreviewCapture) SetView(yaw, pitch, span *matrix.Float, center *matrix.Vec3, studio string, exposure *matrix.Float, aspect matrix.Float) error
+    SetView borrows the VFX camera only for the current capture. Span is the
+    diameter of a bounding sphere. The tighter half FOV sets the distance.
+
+type PreviewOptions struct {
+	Revision       string
+	Time           *float64
+	Playing        *bool
+	Resolution     *string
+	QualityPercent *int
+	Overdraw       *bool
+	Moving         *bool
+	Trigger        *string
+	Parameters     vfx.ParameterValues
+	Solo           []string
+}
+    PreviewOptions uses pointers to distinguish an omitted control (preserve the
+    artist's setting) from false or zero. An empty non-nil Solo clears it.
+
+type Workspace struct {
+	common_workspace.CommonWorkspace
+
+	// Has unexported fields.
+}
+
+func (w *Workspace) AutomationPreviewStatus() (ready, dirty bool)
+
+func (w *Workspace) AutomationState(source bool) (map[string]any, error)
+    AutomationState is a copy. No editor or player references cross threads.
+
+func (w *Workspace) BeginCapture(times []float64, solo []string, variation []byte, options PreviewOptions) (*PreviewCapture, error)
+
+func (w *Workspace) Blur()
+
+func (w *Workspace) CheckContentGuidChange(c project.ContentGuidChange) error
+
+func (w *Workspace) Close()
+
+func (w *Workspace) ContentGuidChanged(c project.ContentGuidChange)
+
+func (*Workspace) DisplayName() string
+
+func (*Workspace) Hotkeys() []common_workspace.HotKey
+
+func (*Workspace) ID() string
+
+func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error
+
+func (*Workspace) IsRequired() bool
+
+func (w *Workspace) Open()
+
+func (w *Workspace) PreviewCamera() *cameras.TurntableCamera
+
+func (w *Workspace) PreviewContext(id, joint string, volume bool) error
+    PreviewContext follows a source without changing the environment.
+
+func (w *Workspace) PreviewContextWithEnvironment(id, joint string, volume bool, environment string) error
+    PreviewContextWithEnvironment validates the source and environment together
+    before updating the preview. The stage entity is never reparented or edited.
+
+func (w *Workspace) PreviewRenderView() *rendering.RenderView
+    PreviewRenderView is the source for editor captures while VFX is open.
+
+func (w *Workspace) Publish(d *authoring.VFXDraft, o PreviewOptions, save func() error) error
+    Publish validates a private script draft, binds its textures and optionally
+    saves before replacing anything visible. Only a snapshot of this document
+    may update an unsaved revision. Switching assets starts a separate history.
+
+func (w *Workspace) Redo()
+
+func (w *Workspace) Save(asCopy bool) error
+    Save rechecks the bytes even if the polling interval hasn't elapsed. Files
+    follow their content IDs through a rename, but never overwrite a changed
+    file.
+
+func (w *Workspace) ShareVariation(name string, data []byte) error
+    ShareVariation copies an explicitly shared automation snapshot. A private
+    MCP session is never enumerated or mutated by the artist's gallery.
+
+func (w *Workspace) Shutdown()
+
+func (w *Workspace) Undo()
+
+func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange
+
+func (w *Workspace) Update(dt float64)
+

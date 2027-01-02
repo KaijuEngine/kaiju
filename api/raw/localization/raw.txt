@@ -1,0 +1,101 @@
+package localization // import "kaijuengine.com/localization"
+
+
+FUNCTIONS
+
+func Decode(data []byte, dst any) error
+    Decode rejects duplicate keys, including in nested plural maps. Standard
+    JSON decoding otherwise silently discards a contributor's earlier entry.
+
+func Errorf(format string, args ...any) error
+    Errorf is like fmt.Errorf, but retains the unformatted arguments so the
+    editor can translate a diagnostic without parsing paths or user text.
+    The caller's format is trusted source code, never a translation.
+
+func String() string
+    String returns the user's current localization as a canonical language tag.
+
+
+TYPES
+
+type AmericanEnglish struct{}
+
+func (AmericanEnglish) KeyToRune(keyboard *hid.Keyboard, key hid.KeyboardKey) rune
+
+type Args map[string]any
+
+type Catalog struct {
+	Version  int                        `json:"version"`
+	Locale   string                     `json:"locale"`
+	Messages map[string]json.RawMessage `json:"messages"`
+}
+
+type Diagnostic struct {
+	Format string `json:"-"`
+	Args   []any  `json:"-"`
+	// Has unexported fields.
+}
+    Diagnostic keeps the source format and values available for localization at
+    the UI boundary. Error always returns the original tool/log message.
+
+func (d *Diagnostic) Error() string
+
+func (d *Diagnostic) Unwrap() error
+
+type Locale struct {
+	Tag  string `json:"tag"`
+	Name string `json:"name"`
+	File string `json:"file"`
+}
+
+type Localization interface {
+	KeyToRune(keyboard *hid.Keyboard, key hid.KeyboardKey) rune
+}
+
+func Select() Localization
+
+type Manifest struct {
+	Version   int               `json:"version"`
+	Default   string            `json:"default"`
+	Languages []Locale          `json:"languages"`
+	Defaults  map[string]string `json:"defaults"`
+}
+
+type Messages struct {
+	Changed events.Event
+	// Has unexported fields.
+}
+    Messages belongs to one application. Load the catalogs once, then switch on
+    the UI thread. Lookups are safe while a new selection is published.
+
+func Load(files fs.FS, manifestPath string) (*Messages, error)
+    Load accepts an embedded filesystem, a directory or a memory filesystem.
+
+func (m *Messages) Format(key string, args Args) string
+
+func (m *Messages) FormatLabel(key, english string, args Args) string
+    FormatLabel uses the catalog when installed and formats a named-field
+    fallback in standalone tools. Values are inserted once, so braces and
+    percent signs in user input are always literal.
+
+func (m *Messages) Label(key, english string) string
+    Label preserves the English UI for standalone tools without a catalog.
+
+func (m *Messages) Languages() []Locale
+
+func (m *Messages) Locale() string
+
+func (m *Messages) Override(tag string, data []byte) error
+    Override validates a partial catalog in full before applying it at startup.
+    Call before publishing Messages to readers.
+
+func (m *Messages) Plural(key string, count int, args Args) string
+
+func (m *Messages) SetLocale(request string) error
+
+func (m *Messages) TemplateFuncs() template.FuncMap
+    TemplateFuncs binds one catalog to one template. Returning ordinary strings
+    keeps html/template's contextual escaping for both attributes and body text.
+
+func (m *Messages) Text(key string) string
+

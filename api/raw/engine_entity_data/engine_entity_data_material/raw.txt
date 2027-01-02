@@ -1,0 +1,206 @@
+package engine_entity_data_material // import "kaijuengine.com/engine_entity_data/engine_entity_data_material"
+
+Copyright (c) 2015-present Brent Farris. MIT License. Package
+engine_entity_data_material maps live component fields to per-object material
+responses. The stage stores only portable schema IDs and ranges.
+
+CONSTANTS
+
+const MaxHLODLevels = 4
+
+FUNCTIONS
+
+func AttachRVTPreviewVolume(host *engine.Host, e *engine.Entity, c RVTVolume, previewName string, instances ...RVTPreviewInstances) (func(), error)
+    AttachRVTPreviewVolume reads the actual asset but binds it to a
+    viewport-local name. Use that name as TerrainVT.Asset on preview meshes.
+
+func AttachRVTVolume(host *engine.Host, e *engine.Entity, c RVTVolume) (func(), error)
+    AttachRVTVolume allows receiver and writer components to be loaded before
+    the projection entity. An asset key is distinct from legacy named volumes.
+
+func AttachTerrainVT(host *engine.Host, e *engine.Entity, c TerrainVT) (func(), error)
+    AttachTerrainVT returns a main-thread detach function for editor changes.
+    Destroying the entity also releases the binding.
+
+func AttachTerrainVTDraw(host *engine.Host, e *engine.Entity, c TerrainVT, mat *rendering.Material, draw rendering.DrawInstance) (func(), error)
+    AttachTerrainVTDraw uses the editor's live property instance and mesh asset.
+
+func AttachTerrainVTMesh(host *engine.Host, e *engine.Entity, c TerrainVT, verts []rendering.Vertex, indices []uint32, mat *rendering.Material) (func(), error)
+    AttachTerrainVTMesh accepts transient editor geometry before upload.
+    Passing nil slices reads the writer mesh from the Stage asset instead.
+
+func BakeRVT(host *engine.Host, assetID string, levels int) ([]byte, error)
+    BakeRVT snapshots the active projected writers on the host's main thread.
+    Persist this product separately, under virtual_texture.BakeKey(assetID).
+
+func BindTerrainVT(host *engine.Host, e *engine.Entity, c TerrainVT) error
+func BindingKey() string
+func HLODSourceKey(mesh string, weights []string) string
+func RVTAllStats(host *engine.Host) map[string]terrainvt.Stats
+    RVTAllStats and RVTStats are queried on the owning host's main thread.
+
+func RVTStats(host *engine.Host, assetOrVolume string) (terrainvt.Stats, bool)
+func RVTVolumeHidesPrimitives(host *engine.Host, asset string) bool
+    RVTVolumeHidesPrimitives is a read-only query on the host's main thread.
+
+func RVTVolumeKey() string
+func SetRVTBake(host *engine.Host, assetID string, data []byte) error
+    SetRVTBake immediately activates a saved product. Passing nil detaches it.
+
+func SpatialMeshKey() string
+func TerrainVTKey() string
+func Update(raw string, b Binding, remove bool) (string, error)
+    Update replaces one input binding, preserving unrelated gameplay channels.
+
+
+TYPES
+
+type Binding struct {
+	Response  string           `json:"response"`
+	Component string           `json:"component"`
+	Field     string           `json:"field"`
+	Range     *[2]matrix.Float `json:"range,omitempty"`
+}
+
+func (b Binding) Validate(r materials.Response, component cs.Component) error
+
+type MaterialResponse struct {
+	Bindings string `tip:"Map material response names to component fields in JSON so changes to those fields drive this instance."`
+
+	// Has unexported fields.
+}
+
+func (d *MaterialResponse) Destroy(_ engine.Context)
+
+func (d MaterialResponse) Init(e *engine.Entity, h *engine.Host)
+    Generated project hooks schedule the typed instance directly. Legacy stage
+    loaders only invoke Init, so attach a live instance in that case.
+
+func (d *MaterialResponse) LateUpdate(c engine.Context, _ matrix.Float)
+
+type RVTPreviewInstances struct {
+	// Has unexported fields.
+}
+    RVTPreviewInstances is an immutable snapshot for an isolated editor volume.
+    Decode the geometry and compile the material once per instanced mesh.
+
+func NewRVTPreviewInstances(host *engine.Host, vertices []rendering.Vertex, indices []uint32, mat *rendering.Material, settings terrainvt.WriterSettings, models []matrix.Mat4) (RVTPreviewInstances, error)
+
+type RVTVolume struct {
+	HidePrimitives bool           `tip:"Hide writers with Main Pass set to from-volume while this projection is active."`
+	Asset          content_id.RVT `tip:"Runtime Virtual Texture asset shared by writer and receiver meshes in this Stage."`
+	Minimum        matrix.Vec3    `default:"-32,-16,-32" tip:"Lower world-space XYZ corner of the runtime virtual texture."`
+	Maximum        matrix.Vec3    `default:"32,16,32" tip:"Upper world-space XYZ corner of the runtime virtual texture."`
+	Enabled        bool           `default:"true" tip:"Enable this projection at load time. Only one active volume per asset is allowed."`
+}
+    RVTVolume gives all meshes referencing Asset a single world-space
+    projection.
+
+func DefaultRVTVolume() RVTVolume
+
+func (c RVTVolume) Init(e *engine.Entity, host *engine.Host)
+
+func (c RVTVolume) Validate() error
+
+type SpatialMesh struct {
+	Center        matrix.Vec3        `tip:"Local-space center of the mesh bounds."`
+	Radius        matrix.Float       `tip:"Local bounding sphere radius."`
+	Distance      matrix.Float       `tip:"Camera distance from the bounds at which to load the drawing. Zero loads immediately. Collision stays active."`
+	Source        string             `tip:"Source identifier for generated bounds. Leave empty for manually managed meshes."`
+	HLODMesh      content_id.Mesh    `tip:"Far mesh shared by sibling sections. Keep empty to use the source drawing exclusively."`
+	HLODDistance  matrix.Float       `tip:"Switch the entire region to the proxy beyond this distance from every member."`
+	HLODMembers   int                `tip:"Expected sibling count. Incomplete regions render the original sections."`
+	HLODSource    string             `tip:"Generated detail mesh and weight page signature. Republish after changing a source."`
+	HLODWeight1   content_id.Texture `tip:"Generated far mesh weight page 1."`
+	HLODWeight2   content_id.Texture `tip:"Generated far mesh weight page 2."`
+	HLODWeight3   content_id.Texture `tip:"Generated far mesh weight page 3."`
+	HLODWeight4   content_id.Texture `tip:"Generated far mesh weight page 4."`
+	HLODWeight5   content_id.Texture `tip:"Generated far mesh weight page 5."`
+	HLODWeight6   content_id.Texture `tip:"Generated far mesh weight page 6."`
+	HLOD2Mesh     content_id.Mesh    `tip:"Level 2 proxy shared by sibling sections."`
+	HLOD2Distance matrix.Float       `tip:"Camera distance from all member bounds to switch to level 2."`
+	HLOD2Members  int                `tip:"Expected number of source sections in the level 2 region."`
+	HLOD2Weight1  content_id.Texture `tip:"Level 2 weight page 1."`
+	HLOD2Weight2  content_id.Texture `tip:"Level 2 weight page 2."`
+	HLOD2Weight3  content_id.Texture `tip:"Level 2 weight page 3."`
+	HLOD2Weight4  content_id.Texture `tip:"Level 2 weight page 4."`
+	HLOD2Weight5  content_id.Texture `tip:"Level 2 weight page 5."`
+	HLOD2Weight6  content_id.Texture `tip:"Level 2 weight page 6."`
+	HLOD3Mesh     content_id.Mesh    `tip:"Level 3 proxy shared by sibling sections."`
+	HLOD3Distance matrix.Float       `tip:"Camera distance from all member bounds to switch to level 3."`
+	HLOD3Members  int                `tip:"Expected number of source sections in the level 3 region."`
+	HLOD3Weight1  content_id.Texture `tip:"Level 3 weight page 1."`
+	HLOD3Weight2  content_id.Texture `tip:"Level 3 weight page 2."`
+	HLOD3Weight3  content_id.Texture `tip:"Level 3 weight page 3."`
+	HLOD3Weight4  content_id.Texture `tip:"Level 3 weight page 4."`
+	HLOD3Weight5  content_id.Texture `tip:"Level 3 weight page 5."`
+	HLOD3Weight6  content_id.Texture `tip:"Level 3 weight page 6."`
+	HLOD4Mesh     content_id.Mesh    `tip:"Level 4 proxy shared by sibling sections."`
+	HLOD4Distance matrix.Float       `tip:"Camera distance from all member bounds to switch to level 4."`
+	HLOD4Members  int                `tip:"Expected number of source sections in the level 4 region."`
+	HLOD4Weight1  content_id.Texture `tip:"Level 4 weight page 1."`
+	HLOD4Weight2  content_id.Texture `tip:"Level 4 weight page 2."`
+	HLOD4Weight3  content_id.Texture `tip:"Level 4 weight page 3."`
+	HLOD4Weight4  content_id.Texture `tip:"Level 4 weight page 4."`
+	HLOD4Weight5  content_id.Texture `tip:"Level 4 weight page 5."`
+	HLOD4Weight6  content_id.Texture `tip:"Level 4 weight page 6."`
+}
+    SpatialMesh opts a Stage mesh into distance-based drawing residency.
+    Stage loading reads the bounds before allocating any rendering resources.
+
+func (s SpatialMesh) HLODFields() map[string]any
+    HLODFields also exports empty slots to clear stale levels on republish.
+
+func (s SpatialMesh) HLODPages() [6]string
+
+func (s SpatialMesh) HasHLOD() bool
+
+func (SpatialMesh) Init(*engine.Entity, *engine.Host)
+
+func (s *SpatialMesh) SetHLOD(mesh string, distance matrix.Float, members int, weights []string)
+
+func (s *SpatialMesh) SetHLODLevel(level int, mesh string, distance matrix.Float, members int, weights []string)
+
+func (s SpatialMesh) SpatialMeshBounds() (matrix.Vec3, matrix.Float, matrix.Float)
+
+func (s SpatialMesh) SpatialMeshLOD(mesh string, textures []string) (string, matrix.Float, int, []string)
+
+func (s SpatialMesh) SpatialMeshLODLevel(level int, mesh string, textures []string) (string, matrix.Float, int, []string)
+    Reject stale proxies when the source mesh or generated pages were replaced.
+
+func (s SpatialMesh) Validate() error
+
+type TerrainVT struct {
+	GeneratedSource string         `tip:"Identifies the terrain source that manages this writer. Leave empty on manually added components."`
+	Asset           content_id.RVT `tip:"Select an RVT asset to use its Stage volume instead of the component name and bounds."`
+	WriterAsset2    content_id.RVT `tip:"Also write this mesh to this runtime virtual texture. The receiver samples the primary asset."`
+	WriterAsset3    content_id.RVT `tip:"Optional third runtime virtual texture for this writer."`
+	WriterAsset4    content_id.RVT `tip:"Optional fourth runtime virtual texture for this writer."`
+	Volume          string         `default:"Terrain" tip:"Name shared by terrain writers and materials that receive the same virtual texture."`
+	Writer          bool           `tip:"Project this Stage mesh into the shared terrain texture."`
+	MainPass        string         `default:"always" options:"always,never,from-volume" tip:"Show the writer mesh, hide it, or let the active RVT volume decide. This does not disable collision or projection."`
+	SortPriority    int            `tip:"Higher writer priorities overlay lower priorities. Within a priority the highest surface wins. Range -32768 to 32767."`
+	SkipMips        int            `tip:"Skip zero to seven coarsest projection levels when Min Coverage is zero."`
+	MinCoverage     int            `tip:"At 1 to 7, omit this writer when its projected diameter is below 2 raised to this value in texels. Overrides Skip Mips. Zero disables the coverage test."`
+	Receiver        bool           `default:"true" tip:"Bind the dynamic terrain texture to this mesh's compatible material during Play."`
+	Minimum         matrix.Vec3    `default:"-32,-16,-32" tip:"Lower world-space XYZ corner of the shared volume. Match this value on every participant."`
+	Maximum         matrix.Vec3    `default:"32,16,32" tip:"Upper world-space XYZ corner of the shared volume. Each component must exceed Minimum."`
+	Enabled         bool           `default:"true" tip:"Enable this mesh's writer and receiver roles when Play starts."`
+}
+    TerrainVT joins this Stage mesh to a named world-space terrain texture.
+    Writers and receivers are independent roles on the same entity.
+
+func DefaultTerrainVT() TerrainVT
+
+func (c TerrainVT) Init(e *engine.Entity, host *engine.Host)
+
+func (c TerrainVT) UsesDynamicTextures() bool
+
+func (c TerrainVT) Validate() error
+
+func (c TerrainVT) WriterAssets() [4]content_id.RVT
+
+func (c TerrainVT) WriterSettings() terrainvt.WriterSettings
+
+func (c TerrainVT) WritesTerrainVT() bool
+

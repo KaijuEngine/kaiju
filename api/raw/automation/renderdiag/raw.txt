@@ -1,0 +1,84 @@
+package renderdiag // import "kaijuengine.com/automation/renderdiag"
+
+Package renderdiag shares on-demand lighting controls and measurements between
+authoring sessions and the development game driver.
+
+CONSTANTS
+
+const GIHelp = `Set maxAnisotropy at the top level to 0 for device defaults, 1 for trilinear filtering or 2, 4, 8 or 16 for an anisotropy limit. Device and application limits still apply. giTargetFPS is an editor budget reference (0 for auto or 1 to 1000), with no frame cap.
+Use platform="js" for WebGPU. The browser loads the Stage-wide bake unless a WebGPU override is saved. Automatic sampling uses vertex probes on WebGPU.
+Use bakedGI={quality="high"} to set tracing samples and bounces. Choose draft, medium, high or production. Explicit samples or bounces override a preset. Spacing, backend and platform budgets stay unchanged.
+Use bakedGI={sampling="auto"} for automatic selection, "vertex" for lighting interpolated from mesh vertices or "pixel" for finer detail on large faces. Switching sampling modes uses the same bake.
+Set streamingPoolMiB (1 to 4096) for the shared streaming texture atlas target and streamingUploadsPerFrame (1 to 1024) for the page issue limit. Zero selects platform defaults. Active coarse pages are always retained.
+Enable streamingCompression for block-compressed atlases on supported devices. Set streamingCompressedPoolMiB to 0 to share the atlas target or 1 to 4096 for a separate compressed pool.
+Changing rayTracing.quality on a configured profile keeps its GI settings and master switch unless quality is off. Use enabled=true to turn rays on. Set giQuality to low, medium, high, ultra or custom. Custom uses indirectSamples (1 to 4), which also controls reflection samples.
+With GI enabled, preview rayTracing={debug="gi"} or {debug="coverage"}. Restore the previous debug value after inspection. Other views are off, shadows, ao, reflections, raw and filtered. Check render.capabilities() for softwareGI and foliageEnabled. Software GI cannot use the dedicated pipeline.`
+const RegressionHelp = "kaiju.render.regression{frames=60,settle=8,baseline={gpuP95MS=8},maxIncreasePercent=10,noise={gpuP95MS=.25},budgets={gpuP95MS=16.67},requirePass=true} profiles this view using render.profile options. Limits allow the larger of percentage or absolute noise above each baseline, capped by optional budgets. Defaults to zero allowance and requirePass=false. Returns passed, checks, violations, metrics and frames. Use matching hardware, scene and dimensions."
+
+FUNCTIONS
+
+func CheckBudgets(budgets Args) error
+    CheckBudgets rejects misspellings before starting a potentially expensive
+    run.
+
+func Decode(a Args, v any) error
+func LiveFrames(ctx context.Context, h *engine.Host, settle, frames int) ([]rendering.GPUFrameTiming, []rendering.RayTracingStats, error)
+    LiveFrames samples successful presentations even when simulation is paused.
+    The callbacks run on the render thread. Only publish completed slices;
+    on cancellation, any outstanding slots retain their private storage until
+    recycled. No timer or callback is installed until a request arrives.
+
+func LiveLightingFrames(ctx context.Context, h *engine.Host, settle, frames int) ([]rendering.GPUFrameTiming, []rendering.RayTracingStats, []rendering.LocalShadowStats, error)
+    LiveLightingFrames pairs the default view's atlas counters with each
+    presentation before the timestamp ring drains or another frame overwrites
+    them.
+
+func Patch(p lighting.Profile, fields Args) (lighting.Profile, error)
+func PatchGroup(group string, patch Args, dst any) error
+    Decode each touched slot separately. Decoding a partial list directly into a
+    Go array would erase the remaining probes and silently drop extra slots.
+
+func Settings(p lighting.Profile) any
+
+TYPES
+
+type Args = map[string]any
+
+func LightingReport(samples []rendering.GPUFrameTiming, rays []rendering.RayTracingStats, local []rendering.LocalShadowStats, budgets Args) (Args, error)
+    LightingReport includes local shadow counters when the caller captured them.
+    A missing series must not look like a measured zero cost.
+
+func RayFrame(s rendering.RayTracingStats) Args
+
+func Rays(device *rendering.GPUDevice) Args
+
+func Regression(args Args, profile func(string, Args) (any, error)) (Args, error)
+    Regression delegates sampling and budget validation to the same renderer as
+    render.profile. Supplying every watched metric to Report is important: e.g.
+    dropped GPU timestamps invalidate ray-specific measurements.
+
+func Report(samples []rendering.GPUFrameTiming, rays []rendering.RayTracingStats, budgets Args) (Args, error)
+    Report is computed after capture. The RT counters correspond to the same
+    submission as the timer, even when timestamps arrive several frames later.
+
+type Options struct {
+	Preset                     string `json:"preset"`
+	MaxAnisotropy              *int   `json:"maxAnisotropy"`
+	GITargetFPS                *int   `json:"giTargetFPS"`
+	StreamingPoolMiB           *int   `json:"streamingPoolMiB"`
+	StreamingCompression       *bool  `json:"streamingCompression"`
+	StreamingCompressedPoolMiB *int   `json:"streamingCompressedPoolMiB"`
+	StreamingUploadsPerFrame   *int   `json:"streamingUploadsPerFrame"`
+	Shadows                    Args   `json:"shadows"`
+	Skylight                   Args   `json:"skylight"`
+	BakedGI                    Args   `json:"bakedGI"`
+	Atmosphere                 Args   `json:"atmosphere"`
+	Reflections                Args   `json:"reflections"`
+	Post                       Args   `json:"post"`
+	RayTracing                 Args   `json:"rayTracing"`
+}
+    Options excludes authoring scope and persistence. Runtime overrides and
+    private comparisons use exactly the same profile edits as the editor.
+
+func (opts Options) Apply(p lighting.Profile) (lighting.Profile, error)
+

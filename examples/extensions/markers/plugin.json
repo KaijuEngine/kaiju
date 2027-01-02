@@ -1,0 +1,9 @@
+{
+  "type": "lua",
+  "apiVersion": 1,
+  "id": "org.kaiju.markers",
+  "name": "Level Markers",
+  "description": "Place markers at the origin, above the selection or at a viewport hit.",
+  "version": "1.0.0",
+  "entry": "main.lua"
+}

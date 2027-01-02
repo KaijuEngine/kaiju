@@ -1,0 +1,60 @@
+package content_archive // import "kaijuengine.com/engine/assets/content_archive"
+
+
+FUNCTIONS
+
+func CreateArchiveFromFiles(reader FileReader, outPath string, files []SourceContent, key []byte) error
+func CreateArchiveFromFolder(reader FileReader, inPath, outPath string, key []byte) error
+
+TYPES
+
+type Archive struct {
+	// Has unexported fields.
+}
+    Archive retains only the immutable index on desktop. ReaderAt lets
+    concurrent asset loads access disjoint payloads without a shared cursor.
+
+func OpenArchiveFile(path string, key []byte) (*Archive, error)
+
+func OpenArchiveFromBytes(data []byte, key []byte) (*Archive, error)
+
+func (a *Archive) AssetInfo(name string) (Asset, bool)
+    AssetInfo returns a copy of the archive index entry without reading its
+    payload. Offset is relative to the start of the archive. Data is nil.
+
+func (a *Archive) AssetSize(name string) (int, bool)
+    AssetSize reads only the immutable index. A subsequent Read still checks the
+    payload and can fail, for example after Close.
+
+func (a *Archive) Close() error
+    Close releases the file or in-memory source after in-flight reads finish.
+
+func (a *Archive) Exists(name string) bool
+
+func (a *Archive) OpenAssetReader(name string) (io.ReaderAt, int64, error)
+    OpenAssetReader exposes one entry for formats with their own block
+    checksums. A range read cannot check the archive's whole-file CRC. For
+    complete payloads callers should continue to use Read.
+
+func (a *Archive) Read(name string) ([]byte, error)
+
+type Asset struct {
+	Name   string
+	Offset uint64
+	Size   uint32
+	CRC    uint32 // CRC32 of original (deobf) data.
+	Data   []byte // Used only by the packer.
+}
+    Asset holds metadata.
+
+type FileReader interface {
+	Read(key string) ([]byte, error)
+}
+
+type SourceContent struct {
+	Key              string
+	FullPath         string
+	RawData          []byte
+	CustomSerializer func(reader FileReader, rawData []byte) ([]byte, error)
+}
+
