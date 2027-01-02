@@ -129,7 +129,7 @@ void main() {
 					return;
 				}
 				vec4 n = texelFetch(textures[2], sceneTexel(texel), 0);
-				float shade = contactShadow(centerPos.xyz,n.xyz,-control-2.0,gBufferMax+1);
+				float shade = contactShadow(centerPos.xyz,n.xyz,-control-2.0,texel,gBufferMax+1);
 				outColor = vec4(vec3(1.0-shade),1.0);
 				return;
 			}
